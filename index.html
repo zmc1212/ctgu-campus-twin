@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071318">
+  <title>三峡大学 · 数字孪生校园</title>
+  <meta name="description" content="三峡大学宜昌校本部的展示级数字孪生场景，浏览校园地标、道路、水系与路线。">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="三峡大学数字孪生校园首页">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="brand-river"></span>
+          <span class="brand-ridge brand-ridge-a"></span>
+          <span class="brand-ridge brand-ridge-b"></span>
+          <span class="brand-sun"></span>
+        </span>
+        <span class="brand-copy">
+          <strong>三峡大学</strong>
+          <span>CHINA THREE GORGES UNIVERSITY</span>
+        </span>
+      </a>
+
+      <div class="topbar-right">
+        <div class="scene-chip" aria-label="当前场景类型">
+          <span class="chip-dot"></span>
+          <span>场景概览</span>
+          <em>展示级</em>
+        </div>
+        <div id="scene-status" class="scene-state" role="status">
+          <span class="state-dot"></span>
+          <span>正在加载场景…</span>
+        </div>
+        <button class="top-action" id="open-sources" type="button" aria-haspopup="dialog">
+          <span class="button-glyph" aria-hidden="true">↗</span>
+          数据来源
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section id="viewport" class="viewport" tabindex="0" aria-label="三峡大学数字孪生校园视窗">
+        <div class="viewport-grid" aria-hidden="true"></div>
+        <div class="viewport-glow viewport-glow-a" aria-hidden="true"></div>
+        <div class="viewport-glow viewport-glow-b" aria-hidden="true"></div>
+
+        <div class="scene-intro">
+          <span class="eyebrow">HUBEI · YICHANG · 30°N 111°E</span>
+          <h1>三峡大学</h1>
+          <p>数字孪生校园</p>
+          <div class="scene-address">
+            <span class="pin-mark" aria-hidden="true">⌖</span>
+            湖北省宜昌市 · 西陵区大学路 8 号
+          </div>
+        </div>
+
+        <div class="viewport-legend" aria-label="地图状态图例">
+          <span><i class="legend-swatch legend-building"></i>建筑</span>
+          <span><i class="legend-swatch legend-water"></i>水系</span>
+          <span><i class="legend-swatch legend-route"></i>路线</span>
+        </div>
+
+        <div id="labels" class="labels" aria-live="polite" aria-label="地图地标"></div>
+
+        <div class="compass" aria-label="方向罗盘">
+          <span class="compass-n">N</span>
+          <span class="compass-e">E</span>
+          <span class="compass-s">S</span>
+          <span class="compass-w">W</span>
+          <span id="compass-needle" class="compass-needle" aria-hidden="true"><i></i></span>
+        </div>
+
+        <div class="scene-alerts">
+          <p id="scene-error" class="scene-error" role="alert" hidden>
+            三维场景暂时无法显示。可刷新页面，或在支持 WebGL 的浏览器中打开。
+          </p>
+        </div>
+
+        <div class="map-dock">
+          <div class="dock-segment view-switcher" role="group" aria-label="观察方式">
+            <button id="overview" class="dock-button is-active" type="button" aria-pressed="true">
+              <span class="dock-icon icon-perspective" aria-hidden="true"></span>
+              <span>3D 视角</span>
+            </button>
+            <button id="top-view" class="dock-button" type="button" aria-pressed="false">
+              <span class="dock-icon icon-topview" aria-hidden="true"></span>
+              <span>俯视图</span>
+            </button>
+            <button id="reset-view" class="dock-button dock-button-quiet" type="button">
+              <span class="dock-icon icon-reset" aria-hidden="true"></span>
+              <span>复位</span>
+            </button>
+          </div>
+
+          <div class="dock-segment layer-switcher" role="group" aria-label="地图图层">
+            <span class="dock-label">图层</span>
+            <button class="layer-button" type="button" data-layer="buildings" aria-pressed="true"><i></i>建筑</button>
+            <button class="layer-button" type="button" data-layer="terrain" aria-pressed="true"><i></i>地形</button>
+            <button class="layer-button" type="button" data-layer="water" aria-pressed="true"><i></i>水系</button>
+            <button class="layer-button" type="button" data-layer="roads" aria-pressed="true"><i></i>道路</button>
+            <button class="layer-button" type="button" data-layer="labels" aria-pressed="true"><i></i>标注</button>
+          </div>
+
+          <div class="mini-map-wrap">
+            <div class="mini-map-label">校园范围</div>
+            <canvas id="minimap" width="200" height="122" aria-label="校园范围小地图"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side-panel" aria-label="校园地点与路径">
+        <div class="side-head">
+          <div>
+            <span class="eyebrow">CAMPUS INDEX</span>
+            <h2>地点与路径</h2>
+          </div>
+          <span class="panel-counter"><b id="poi-count">11</b><small>节点</small></span>
+        </div>
+
+        <label class="search-field" for="poi-search">
+          <span class="search-icon" aria-hidden="true"></span>
+          <input id="poi-search" type="search" autocomplete="off" placeholder="搜索校园地标" aria-label="搜索校园地点" aria-keyshortcuts="/">
+          <kbd>/</kbd>
+        </label>
+
+        <div id="poi-filters" class="poi-filters" role="group" aria-label="地点分类">
+          <button class="filter-button is-active" type="button" data-filter="all" aria-pressed="true">全部</button>
+          <button class="filter-button" type="button" data-filter="building" aria-pressed="false">建筑</button>
+          <button class="filter-button" type="button" data-filter="landmark" aria-pressed="false">地标</button>
+          <button class="filter-button" type="button" data-filter="green" aria-pressed="false">绿地</button>
+          <button class="filter-button" type="button" data-filter="service" aria-pressed="false">服务</button>
+        </div>
+
+        <div class="panel-block poi-block">
+          <div class="block-heading">
+            <span>校园节点</span>
+            <span class="block-hint">点击定位</span>
+          </div>
+          <div id="poi-list" class="poi-list" aria-live="polite">
+            <div class="empty-state empty-list">
+              <span class="empty-orbit" aria-hidden="true"></span>
+              <p>正在整理校园节点</p>
+              <small>场景加载后会显示建筑与地标</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-block detail-block">
+          <div class="block-heading">
+            <span>当前地点</span>
+            <span class="block-hint">DETAIL</span>
+          </div>
+          <article id="poi-detail" class="poi-detail" aria-live="polite">
+            <div class="detail-empty">
+              <div class="detail-crosshair" aria-hidden="true"><span></span><i></i></div>
+              <p>选择一个地点</p>
+              <small>在地图或列表中选择地标。</small>
+            </div>
+          </article>
+        </div>
+
+        <div class="route-card">
+          <div class="route-card-head">
+            <div>
+              <span class="route-kicker">CAMPUS WALK</span>
+              <h3>沿山水轴线行走</h3>
+            </div>
+          </div>
+          <p id="route-status" class="route-status">选择路线后，从校门开始浏览公开地标。</p>
+          <div class="route-actions">
+            <button id="route-toggle" class="route-primary" type="button" aria-pressed="false">
+              <span class="play-triangle" aria-hidden="true"></span>
+              <span data-route-label>开始导览</span>
+            </button>
+            <button id="route-prev" class="route-step" type="button" aria-label="上一个路线节点">‹</button>
+            <button id="route-next" class="route-step" type="button" aria-label="下一个路线节点">›</button>
+          </div>
+        </div>
+
+        <footer class="side-footer">
+          <span>离线展示</span>
+          <span>建筑高度为近似值</span>
+        </footer>
+      </aside>
+    </main>
+  </div>
+
+  <dialog id="sources" class="sources-dialog" aria-labelledby="sources-title">
+    <div class="dialog-header">
+      <div>
+        <span class="eyebrow">REFERENCE DESK</span>
+        <h2 id="sources-title">资料与建模说明</h2>
+      </div>
+      <button class="dialog-close" type="button" aria-label="关闭资料窗口" onclick="this.closest('dialog').close()">×</button>
+    </div>
+    <p class="dialog-lead">本页以公开校园规划与照片资料为参照，提供面向浏览的展示级数字孪生。建筑高度、地形与道路比例做了适度近似，不含实时校园数据。</p>
+    <div class="source-list">
+      <a href="https://xjc.ctgu.edu.cn/info/1151/2902.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">01</span>
+        <span><strong>校园规划图</strong><small>三峡大学校区规划与空间关系</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://eng.ctgu.edu.cn/info/1011/1072.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">02</span>
+        <span><strong>校园风光</strong><small>官方校园建筑与环境图像</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://xyh.univs.cn/a/xyh_xyh_sxdx/260418/2038705.shtml?source=xyh" target="_blank" rel="noreferrer">
+        <span class="source-num">03</span>
+        <span><strong>校园车线路</strong><small>公开校内交通与路线信息</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.openstreetmap.org/way/627453493" target="_blank" rel="noreferrer">
+        <span class="source-num">04</span>
+        <span><strong>OpenStreetMap</strong><small>大学生体育馆位置，用于高程近似配准</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noreferrer">
+        <span class="source-num">05</span>
+        <span><strong>Mapzen Terrain Tiles</strong><small>公开地形高程</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+    </div>
+    <div class="dialog-note"><span class="note-mark">i</span>资料最后核对时间：2026 年 11 月。页面用于校园空间展示与交互演示。</div>
+  </dialog>
+
+  <script defer src="vendor/three.min.js"></script>
+  <script defer src="vendor/OrbitControls.js"></script>
+  <script defer src="data/campus.js"></script>
+  <script defer src="data/elevation.js"></script>
+  <script defer src="src/model.js"></script>
+  <script defer src="src/app.js"></script>
+</body>
+</html>
