@@ -6,10 +6,26 @@
   <meta name="theme-color" content="#071318">
   <title>三峡大学 · 数字孪生校园</title>
   <meta name="description" content="三峡大学宜昌校本部的展示级数字孪生场景，浏览校园地标、道路、水系与路线。">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=683b6009">
 </head>
 <body>
-  <div class="app-shell">
+  <div id="scene-loader" class="scene-loader">
+    <div class="scene-loader-panel">
+      <p class="scene-loader-title">三峡大学 · 数字孪生校园</p>
+      <p id="scene-loader-message" role="status">正在加载北大门资源</p>
+      <div id="scene-loader-progress" class="scene-loader-progress">
+        <div class="scene-loader-track">
+          <progress id="scene-progress" aria-label="校园场景加载进度"></progress>
+          <span class="scene-loader-sweep" aria-hidden="true"></span>
+        </div>
+        <span id="scene-progress-count" aria-hidden="true" hidden></span>
+      </div>
+      <p id="scene-loader-hint" class="scene-loader-hint" hidden>等待时间较长，可继续等待或重新加载。</p>
+      <button id="scene-retry" class="top-action" type="button" hidden>重新加载</button>
+      <noscript><p class="scene-loader-hint">请启用 JavaScript 后刷新页面。</p></noscript>
+    </div>
+  </div>
+  <div class="app-shell" inert aria-busy="true">
     <header class="topbar">
       <a class="brand" href="index.html" aria-label="三峡大学数字孪生校园首页">
         <span class="brand-mark" aria-hidden="true">
@@ -30,10 +46,6 @@
           <span>场景概览</span>
           <em>展示级</em>
         </div>
-        <div id="scene-status" class="scene-state" role="status">
-          <span class="state-dot"></span>
-          <span>正在加载场景…</span>
-        </div>
         <button class="top-action" id="open-sources" type="button" aria-haspopup="dialog">
           <span class="button-glyph" aria-hidden="true">↗</span>
           数据来源
@@ -42,7 +54,7 @@
     </header>
 
     <main class="workspace">
-      <section id="viewport" class="viewport" tabindex="0" aria-label="三峡大学数字孪生校园视窗">
+      <section id="viewport" class="viewport" data-walk="false" tabindex="0" aria-label="三峡大学数字孪生校园视窗">
         <div class="viewport-grid" aria-hidden="true"></div>
         <div class="viewport-glow viewport-glow-a" aria-hidden="true"></div>
         <div class="viewport-glow viewport-glow-b" aria-hidden="true"></div>
@@ -73,10 +85,225 @@
           <span id="compass-needle" class="compass-needle" aria-hidden="true"><i></i></span>
         </div>
 
-        <div class="scene-alerts">
-          <p id="scene-error" class="scene-error" role="alert" hidden>
-            三维场景暂时无法显示。可刷新页面，或在支持 WebGL 的浏览器中打开。
-          </p>
+        <div id="walk-hud" class="walk-hud" hidden aria-live="polite">
+          <div class="walk-topbar">
+            <div class="walk-hud-head">
+              <label class="walk-quality">画质
+                <select id="walk-quality" aria-label="漫游画质">
+                  <option value="smooth">流畅</option>
+                  <option value="detail">精细</option>
+                </select>
+              </label>
+              <button id="walk-exit" class="walk-exit" type="button" aria-label="退出沉浸步行，回到沙盘视角">↗ 回到沙盘</button>
+            </div>
+            <div id="walk-place" class="walk-place">校园步行</div>
+            <p id="walk-hint" class="walk-hint">拖动视图或使用方向键，在校园中慢慢行走。</p>
+            <div class="walk-stops" role="group" aria-label="热门地点">
+              <button type="button" data-walk-stop="north-gate" aria-pressed="false">北大门</button>
+              <button type="button" data-walk-stop="hydro" aria-pressed="false">水电楼</button>
+              <button type="button" data-walk-stop="square" aria-pressed="false">求索广场</button>
+              <button type="button" data-walk-stop="library" aria-pressed="false">图书馆前</button>
+              <button type="button" data-walk-stop="qiusuo-blossom" aria-pressed="false">求索溪桃花</button>
+              <button type="button" data-walk-stop="humanities" aria-pressed="false">文科楼群</button>
+            </div>
+          </div>
+          <label id="gate-stations" class="gate-stations" hidden>
+            <span id="gate-station-label">北门沿线</span>
+            <select id="gate-station" aria-labelledby="gate-station-label">
+              <option value="north-gate">门外校名石</option>
+              <optgroup label="北大门外">
+                <option value="north-gate-west-plaza">西侧树阵广场</option>
+                <option value="north-gate-shops">凝聚新天地门前</option>
+                <option value="north-gate-shop-terrace">凝聚新天地临街露台</option>
+                <option value="huanghe-junction">黄河路口</option>
+              </optgroup>
+              <option value="north-gate-entry">北大门门翼通行口</option>
+              <option value="north-avenue">大学路北段</option>
+              <optgroup label="文思湖">
+                <option value="wensi-shore">东岸休息平台</option>
+                <option value="wensi-bridge">折桥上</option>
+                <option value="wensi-west-bank">西岸小径</option>
+                <option value="wensi-south-bank">南岸湖弯</option>
+              </optgroup>
+              <option value="engineering-avenue">云林路口南</option>
+              <optgroup label="水电楼与基石广场">
+                <option value="hydro-approach">水电楼前林荫路</option>
+                <option value="hydro">水电基石广场</option>
+                <option value="hydro-cores">水电基石岩芯近看</option>
+                <option value="hydro-entry">水电楼正门外</option>
+                <option value="hydro-porch">水电楼檐下柱廊</option>
+                <option value="hydro-lobby">水电楼一楼门厅</option>
+                <option value="hydro-corridor">水电楼一楼首段走廊</option>
+                <option value="hydro-stair">水电楼楼梯间</option>
+                <option value="hydro-stair-landing">水电楼半层平台</option>
+                <option value="hydro-upper">水电楼二楼首段走廊</option>
+              </optgroup>
+              <option value="electrical-court">电气科学楼前</option>
+              <option value="information-court">信息科学楼前</option>
+              <option value="creek-avenue">求索溪北段</option>
+              <option value="avenue-crossing">综合训练馆北路口</option>
+              <option value="training-bank">综合训练馆溪侧</option>
+              <option value="stadium-avenue">中心体育场东侧大学路</option>
+              <option value="stadium-stands">中心体育场西看台远望</option>
+              <option value="stadium-north-path">中心体育场北侧步道</option>
+              <option value="stadium-north-apron">中心体育场北看台阶下</option>
+              <option value="stadium-north-seats">中心体育场北看台观众席</option>
+              <option value="gym-front">大学生体育馆溪侧</option>
+              <option value="gym-entry">大学生体育馆入场通道</option>
+              <option value="gym-court">大学生体育馆主馆</option>
+              <option value="sports-quay">两馆旁的溪岸步道</option>
+              <option value="square-bridge">求索广场西桥头</option>
+            </select>
+          </label>
+          <label class="gate-stations" id="south-stations" hidden>
+            <span>沿途定位</span>
+            <select id="south-station" aria-label="求索溪、图书馆、文科楼群与校园南线的沿途位置">
+              <option value="" disabled>选择沿途位置</option>
+              <optgroup label="求索广场与春日溪岸">
+                <option value="square">求索广场</option>
+                <option value="stone">求索石</option>
+                <option value="library">图书馆正门</option>
+                <option value="teaching">教学楼侧望</option>
+                <option value="qiusuo-blossom">西岸望桃花</option>
+                <option value="qiusuo-blossom-path">桃花岸道</option>
+                <option value="river">求索溪秋景</option>
+              </optgroup>
+              <optgroup label="图书馆一楼">
+                <option value="library-doors">门外平台</option>
+                <option value="library-lobby">一楼大厅</option>
+                <option value="library-loans">借阅服务区</option>
+                <option value="library-escalator">一楼扶梯口</option>
+              </optgroup>
+              <optgroup label="图书馆二楼">
+                <option value="library-upper-escalator">二楼扶梯口</option>
+                <option value="library-upper-gallery">中庭走廊</option>
+                <option value="library-reading-room">现刊阅览区</option>
+              </optgroup>
+              <optgroup label="图书馆三楼">
+                <option value="library-third-gallery">三楼中庭走廊</option>
+                <option value="library-third-stacks">外文书架区</option>
+                <option value="library-third-study">共享自习区</option>
+              </optgroup>
+              <optgroup label="从图书馆翻山到文科楼群">
+                <option value="humanities-trail">翠屏山步道</option>
+                <option value="humanities">文科楼群圆形广场</option>
+                <option value="humanities-hall">文科楼群北侧门厅</option>
+              </optgroup>
+              <optgroup label="经管楼玉兰">
+                <option value="econ-approach">文科楼群东侧院路</option>
+                <option value="econ-magnolias">经管楼楼前玉兰</option>
+                <option value="econ-window">经管楼玉兰窗台</option>
+              </optgroup>
+              <option value="library-south">正门出发</option>
+              <option value="south-lane">南侧园路</option>
+              <option value="it-side">教学楼北侧外廊</option>
+              <option value="south-quay">下到求索溪</option>
+              <optgroup label="沿东岸往南">
+                <option value="creek-walk">信息技术中心旁的石阶</option>
+                <option value="willow-quay">柳荫步道</option>
+                <option value="it-south-bank">溪边看南翼</option>
+                <option value="quay-bend">南翼以南的岸弯</option>
+                <option value="admin-reach">溪边看行政楼</option>
+                <option value="bridge-approach">九章桥前的岸道</option>
+                <option value="jiuzhang-foot">九章桥东岸石阶</option>
+              </optgroup>
+              <optgroup label="过九章桥到理科楼">
+                <option value="jiuzhang-landing">九章桥上岸路口</option>
+                <option value="jiuzhang-marker">九章桥西侧桥名石</option>
+                <option value="science-crossing">大学路西侧路口</option>
+                <option value="science-walk">理科楼前的树荫道</option>
+                <option value="science-front">理科楼圆弧立面</option>
+              </optgroup>
+              <optgroup label="穿过连廊进理科楼内院">
+                <option value="science-forecourt">两座花池之间</option>
+                <option value="science-underpass">玻璃连廊下</option>
+                <option value="science-courtyard">理科楼内院</option>
+              </optgroup>
+              <optgroup label="沿九章桥西侧支路到欣苑">
+                <option value="xinyuan-link">欣苑林荫接道</option>
+                <option value="xinyuan">欣苑公寓院场</option>
+                <option value="xinyuan-eight">欣苑 8 号楼外侧</option>
+              </optgroup>
+              <optgroup label="沿大学路到逸夫教学楼">
+                <option value="yifu-approach">理科楼南侧路口</option>
+                <option value="yifu-plum">逸夫楼前梅树</option>
+                <option value="yifu-gallery">逸夫楼架空连廊</option>
+                <option value="yifu-hall">音乐厅外阶</option>
+              </optgroup>
+              <optgroup label="从音乐厅下阶往南">
+                <option value="music-descent">音乐厅阶顶回望大学路</option>
+                <option value="music-south-walk">音乐厅南侧树荫道</option>
+                <option value="music-junction">大学路沿溪支路口</option>
+                <option value="music-creek-corner">从东侧街角回望音乐厅</option>
+              </optgroup>
+              <optgroup label="沿求索溪南岸去云深路弯道">
+                <option value="south-bank-walk">沿溪树荫道</option>
+                <option value="south-bank-overlook">隔溪望对岸林坡</option>
+                <option value="south-bank-bend">云深路溪弯</option>
+              </optgroup>
+              <optgroup label="从云深路弯口到生材楼">
+                <option value="bio-forecourt">生材楼铺装前场</option>
+                <option value="bio-louvers">铜色格栅下</option>
+                <option value="bio-entry">生材楼玻璃入口</option>
+              </optgroup>
+              <optgroup label="云深路与校园通勤站">
+                <option value="bio-shuttle-stop">生材楼（沁苑食堂）站</option>
+                <option value="yunshen-walk">云深路沿溪上坡</option>
+                <option value="humanities-shuttle-stop">文科楼群广场站</option>
+              </optgroup>
+              <optgroup label="生材楼校史馆">
+                <option value="bio-museum-lobby">校史馆序厅</option>
+                <option value="bio-museum-gallery">校史馆第一展廊</option>
+                <option value="bio-museum-hydro">水电工程展区</option>
+                <option value="bio-museum-photos">校史照片廊</option>
+                <option value="bio-museum-relief">大国重器浮雕展厅</option>
+                <option value="bio-museum-folk">三峡民俗展廊</option>
+              </optgroup>
+              <optgroup label="从生材楼经沁苑到南门">
+                <option value="bio-south-exit">生材楼南侧出口</option>
+                <option value="qinyuan-walk">沁苑树荫人行道</option>
+                <option value="qinyuan-canteen">沁苑食堂北侧前场</option>
+                <option value="qinyuan-dorm">沁苑学生公寓门前</option>
+                <option value="south-field-corner">沁苑运动场南侧路口</option>
+                <option value="qinyuan-track-gate">沁苑运动场东南入口</option>
+                <option value="qinyuan-running-track">沁苑运动场跑道</option>
+                <option value="south-avenue-junction">大学路南段路口</option>
+                <option value="nanyuan-walk">南苑人行道</option>
+                <option value="south-gate">南门步行入口</option>
+                <option value="south-gate-outside">南门外回望</option>
+              </optgroup>
+              <optgroup label="求学路与西二门">
+                <option value="qiuxue-road">求学路南侧人行道</option>
+                <option value="west-second-gate">西二门内侧</option>
+                <option value="west-second-gate-outside">新大学路西二门外步道</option>
+              </optgroup>
+              <optgroup label="南门外到西陵二路南侧">
+                <option value="south-gate-outbound">蓝顶楼人行道</option>
+                <option value="university-road-merge">新旧大学路汇合处</option>
+                <option value="xiling-second-road">西陵二路北侧人行道</option>
+                <option value="xiling-underpass">西陵二路高架桥下</option>
+                <option value="xiling-south-walk">西陵二路南侧人行道</option>
+              </optgroup>
+            </select>
+          </label>
+          <div class="walk-controls" role="group" aria-label="步行方向控制">
+            <button type="button" data-walk-move="forward" aria-label="向前移动，按住持续移动"><span class="walk-arrow" aria-hidden="true">↑</span><span>向前</span></button>
+            <button type="button" data-walk-move="back" aria-label="向后移动，按住持续移动"><span class="walk-arrow" aria-hidden="true">↓</span><span>向后</span></button>
+            <button type="button" data-walk-move="left" aria-label="向左移动，按住持续移动"><span class="walk-arrow" aria-hidden="true">←</span><span>向左</span></button>
+            <button type="button" data-walk-move="right" aria-label="向右移动，按住持续移动"><span class="walk-arrow" aria-hidden="true">→</span><span>向右</span></button>
+          </div>
+          <div id="walk-loading" class="walk-loading" hidden>
+            <p id="walk-loading-message" role="status">正在加载前方路段</p>
+            <div id="walk-loading-progress" class="scene-loader-progress">
+              <div class="scene-loader-track">
+                <progress id="walk-progress" aria-label="前方路段加载进度"></progress>
+                <span class="scene-loader-sweep" aria-hidden="true"></span>
+              </div>
+              <span id="walk-progress-count" aria-hidden="true" hidden></span>
+            </div>
+            <p id="walk-loading-hint" class="scene-loader-hint" hidden>路段就绪后可继续前进。</p>
+            <button id="walk-loading-retry" class="top-action" type="button" hidden>重新加载</button>
+          </div>
         </div>
 
         <div class="map-dock">
@@ -88,6 +315,10 @@
             <button id="top-view" class="dock-button" type="button" aria-pressed="false">
               <span class="dock-icon icon-topview" aria-hidden="true"></span>
               <span>俯视图</span>
+            </button>
+            <button id="walk-view" class="dock-button dock-button-walk" type="button" aria-pressed="false">
+              <span class="dock-icon icon-walk" aria-hidden="true"></span>
+              <span>地面漫游</span>
             </button>
             <button id="reset-view" class="dock-button dock-button-quiet" type="button">
               <span class="dock-icon icon-reset" aria-hidden="true"></span>
@@ -210,7 +441,7 @@
       </a>
       <a href="https://xyh.univs.cn/a/xyh_xyh_sxdx/260418/2038705.shtml?source=xyh" target="_blank" rel="noreferrer">
         <span class="source-num">03</span>
-        <span><strong>校园车线路</strong><small>公开校内交通与路线信息</small></span>
+        <span><strong>2026 年校园通勤线路</strong><small>生材楼、文科楼群的停靠位置与站牌样式</small></span>
         <span class="source-arrow">↗</span>
       </a>
       <a href="https://www.openstreetmap.org/way/627453493" target="_blank" rel="noreferrer">
@@ -223,15 +454,378 @@
         <span><strong>Mapzen Terrain Tiles</strong><small>公开地形高程</small></span>
         <span class="source-arrow">↗</span>
       </a>
+      <a href="https://eng.ctgu.edu.cn/__local/E/82/E5/516BEB6CCEFEBA7FF53B400F73D_DA8F2976_19254F7.pdf" target="_blank" rel="noreferrer">
+        <span class="source-num">06</span>
+        <span><strong>图书馆与求索石实拍</strong><small>校方 2025/26 招生指南封面，供核对正立面与石刻使用</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://syw.ctgu.edu.cn/info/1008/4230.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">07</span>
+        <span><strong>校园建筑</strong><small>校方实拍，可对照综合训练馆的挑檐桁架、大学生体育馆的折面入口和信息技术中心的连廊</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://eng.ctgu.edu.cn/__local/9/00/6C/940DD0F7AC680FAF0F4F153A47D_B172C7CF_23E4F.jpg" target="_blank" rel="noreferrer">
+        <span class="source-num">08</span>
+        <span><strong>求索溪秋景</strong><small>沿溪实拍，可对照低岸步道、拱桥、银杏与垂柳</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://xjc.ctgu.edu.cn/info/1151/1031.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">09</span>
+        <span><strong>北大门正面实拍</strong><small>三峡大学校园规划与建设处的 4096 像素原片，可对照校名石、门翼、路缘和凝聚新天地的临街露台</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.sohu.com/a/716572964_121374370" target="_blank" rel="noreferrer">
+        <span class="source-num">10</span>
+        <span><strong>大学路改造后实拍</strong><small>三峡晚报记者拍摄的路面、林荫和路口</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.ctdsb.net/c1740_202306/1799105.html" target="_blank" rel="noreferrer">
+        <span class="source-num">11</span>
+        <span><strong>北校门与文思湖园林</strong><small>极目新闻记录的校门西侧园林改造、彩色步道和休息平台</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://newee.ctgu.edu.cn/diankelou.jpg" target="_blank" rel="noreferrer">
+        <span class="source-num">12</span>
+        <span><strong>电气科学楼实拍</strong><small>电气学院照片中的白色题名墙、窗廊与入口雨棚</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://it.ctgu.edu.cn/xygk/xyjj.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">13</span>
+        <span><strong>信息科学楼实拍</strong><small>计算机与信息学院楼前的连续窄窗与玻璃楼梯塔</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://mt.sohu.com/20170327/n485413763.shtml" target="_blank" rel="noreferrer">
+        <span class="source-num">14</span>
+        <span><strong>大学路与溪岸春景</strong><small>沿途实拍中的体育场围网、行道树、杜鹃、溪岸和接待中心</small></span>
+        <span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.ctgu.edu.cn/__local/1/CD/2E/8319D833CE3A732233E1E295491_17E953D5_1FA5F.jpg" target="_blank" rel="noreferrer">
+        <span class="source-num">15</span><span><strong>求索石与图书馆正门</strong><small>校方照片中的石刻字牌、基座和主入口台阶</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://eng.ctgu.edu.cn/__local/0/36/4C/57541FBD8D5A98B39E6452CB5D2_C6397979_71166.jpg" target="_blank" rel="noreferrer">
+        <span class="source-num">16</span><span><strong>图书馆正门雪景</strong><small>外阶、休息平台、中央种植槽与两侧台阶</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://slide.edu.sina.com.cn/image_11_271_1678.html" target="_blank" rel="noreferrer">
+        <span class="source-num">17</span><span><strong>求索广场铺装实拍</strong><small>灰石板、浅色分隔带与求索石周围的池沿</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.elic.com.cn/image/catalog/CTGU/2gurj4ix0n.jpg" target="_blank" rel="noreferrer">
+        <span class="source-num">18</span><span><strong>信息技术中心的外廊与山墙</strong><small>地面斜照可见多层弧形外廊、栏杆、窗扇及屋顶格架</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://images.eduego.com/Uploads/Images/Content/catid13/2023-10/652d003a3fe3a.png" target="_blank" rel="noreferrer">
+        <span class="source-num">19</span><span><strong>图书馆南侧与求索溪航拍</strong><small>两楼间的树列、转弯院路和沿溪高低步道</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.ctgu.edu.cn/info/1029/1197.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">20</span><span><strong>求索溪东岸春景</strong><small>俯看贴水步道、浅色压顶与嵌进岸坡的宽石阶</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.ctgu.edu.cn/info/1029/1202.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">21</span><span><strong>从溪面看信息技术中心</strong><small>两翼的横向遮阳板、林梢上方的窗带与溪桥</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.ctgu.edu.cn/info/1029/1200.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">22</span><span><strong>求索溪柳枝与岸缘</strong><small>柳树主枝探向水面，细枝垂在后排行道树前</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="http://www.china-qiao.com/ql10/ycql/ycql076.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">23</span><span><strong>九章桥桥头实拍</strong><small>两岸石阶、砌石桥墙、黑黄栏杆与桥名石</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://mt.sohu.com/20170327/n485413763.shtml" target="_blank" rel="noreferrer">
+        <span class="source-num">24</span><span><strong>九章桥、大学路与理科楼实拍</strong><small>李俊美拍摄的桥名石、行政楼窗带、大学路春树与理科楼圆弧墙</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://lxy.ctgu.edu.cn/new/image/ban3.jpg" target="_blank" rel="noreferrer">
+        <span class="source-num">25</span><span><strong>数理学院理科楼实拍</strong><small>玻璃连廊开口、教学翼分格窗与窗下浅色花格</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://photo.sina.cn/album_59_39456_202907.htm?hd=1&amp;vt=4" target="_blank" rel="noreferrer">
+        <span class="source-num">26</span><span><strong>逸夫教学楼临街全景</strong><small>图集第十一张，核对屋面弧线、架空廊桥和玻璃门厅外阶</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://xyh.univs.cn/a/xyh_xyh_sxdx/260314/2035111.shtml" target="_blank" rel="noreferrer">
+        <span class="source-num">27</span><span><strong>经管楼玉兰窗景与逸夫楼梅花</strong><small>三峡大学 2026 年春季图集，核对经管楼外墙、白框窗、三级石阶及逸夫楼前梅花</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://news.hubeidaily.net/pc/c_5284969.html" target="_blank" rel="noreferrer">
+        <span class="source-num">28</span><span><strong>校园道路改造后实拍</strong><small>校方照片中的树干涂白、敞口树穴、灰石板和石质路缘</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://x-static.lanqiao.cn/upload/202306/courseimg/4426e21f-97d5-4ecb-908c-0c3818d83520.pdf" target="_blank" rel="noreferrer">
+        <span class="source-num">29</span><span><strong>三峡大学赛点路线图</strong><small>第六页标注逸夫楼、工程训练中心和沿溪支路的相对位置</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.sohu.com/a/998121733_120459638" target="_blank" rel="noreferrer">
+        <span class="source-num">30</span><span><strong>云深路整修后实拍</strong><small>近岸树列、灰砖与弯道侧石的外观参考</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.cn3x.com.cn/article/202404/27/c625203.html" target="_blank" rel="noreferrer">
+        <span class="source-num">31</span><span><strong>三峡广电生材楼竣工实拍</strong><small>斜俯拍可核对前场石板与种植池，地面近照可核对铜色格栅、透空砖柱和黑框玻璃门</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://xjc.ctgu.edu.cn/info/1150/1551.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">32</span><span><strong>生材楼校方竣工验收</strong><small>23.85 米建筑高度与报告厅、临街入口的验收照片</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://hbrbapp.hubeidaily.net/d998a40e-7633-48e5-9b82-b83cda668c0e" target="_blank" rel="noreferrer">
+        <span class="source-num">33</span><span><strong>新南门建成航拍</strong><small>三峡大学发布，核对两座白色圆角门房、人行门柱、分车岛和中央隔栏</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://news.hubeidaily.net/pc/c_4860655.html" target="_blank" rel="noreferrer">
+        <span class="source-num">34</span><span><strong>南门位置与入口流线</strong><small>校方方案的卫星区位图用于确定南门和两条大学路的位置关系</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=111.30330,30.71530,111.31330,30.72370&amp;bboxSR=4326&amp;imageSR=3857&amp;size=1120,1120&amp;format=jpg&amp;f=image" target="_blank" rel="noreferrer">
+        <span class="source-num">35</span><span><strong>生材楼至南门沿线卫星影像</strong><small>核对沁苑支路、运动场、大学路南段和南苑楼列</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.cn3x.com.cn/article/202512/03/c828831.html" target="_blank" rel="noreferrer">
+        <span class="source-num">36</span><span><strong>三峡日报新大学路航拍</strong><small>2025 年 11 月 30 日拍摄。可见西二门外路口、六车道的中央窄绿带和南端的新旧大学路汇合处。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://finance.sina.com.cn/jjxw/2025-12-01/doc-infzhtsf3606029.shtml" target="_blank" rel="noreferrer">
+        <span class="source-num">37</span><span><strong>宜昌发布的新大学路实拍</strong><small>2025 年 12 月刊出。可对照黑色步道、浅色路缘、路侧树带和弯臂路灯。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.openstreetmap.org/way/723783675" target="_blank" rel="noreferrer">
+        <span class="source-num">38</span><span><strong>OpenStreetMap 西陵二路路网</strong><small>高架桥走向与地面辅道校准，数据 © OpenStreetMap contributors</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.google.com/maps/@30.71568,111.30572,20z/data=!3m1!1e3" target="_blank" rel="noreferrer">
+        <span class="source-num">39</span><span><strong>西陵二路口卫星影像</strong><small>东侧两段斑马线、停止线和南侧绿化转角</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.ctdsb.net/c1673_202310/1913946.html" target="_blank" rel="noreferrer">
+        <span class="source-num">40</span><span><strong>2023 年水电基石广场落成实拍</strong><small>核对迁建后的坝基岩芯和水电楼外观</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.cn3x.com.cn/article/202603/25/c873866.html" target="_blank" rel="noreferrer">
+        <span class="source-num">41</span><span><strong>求索溪三月桃花实拍</strong><small>桃花颜色、低矮枝条与临水步道</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.sohu.com/a/338716396_699081" target="_blank" rel="noreferrer">
+        <span class="source-num">42</span><span><strong>校方文科楼群实拍与到校路线</strong><small>两翼弧楼、北侧玻璃门厅及从图书馆翻山的步道</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.google.com/maps/@30.73178,111.30940,20z/data=!3m1!1e3" target="_blank" rel="noreferrer">
+        <span class="source-num">43</span><span><strong>北大门外街景与路口卫星影像</strong><small>校名石环岛、黄河路路口、西侧树阵广场及凝聚新天地屋面</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://k.sina.cn/article_1628010013_6109761d02000zi7k.html" target="_blank" rel="noreferrer">
+        <span class="source-num">44</span><span><strong>北大门与两侧景观方案</strong><small>入口硬化广场、临街人行道和园地的相对位置</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.sohu.com/a/246562748_693530" target="_blank" rel="noreferrer">
+        <span class="source-num">45</span><span><strong>图书馆一至三楼平面及实拍</strong><small>大厅、借阅服务台、现刊阅览区、外文书库与共享空间</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://tsg.jcut.edu.cn/info/1018/1041.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">46</span><span><strong>图书馆大厅正面实拍</strong><small>拼接屏、暖色石框、楼上栏杆与扶梯</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://syw.ctgu.edu.cn/info/1003/4941.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">47</span><span><strong>2026 年 4 月图书馆主题书展实拍</strong><small>木质展柜、花岗岩地坪和「峡江学脉 求索书香」立牌</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://eng.ctgu.edu.cn/info/1032/1402.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">48</span><span><strong>校方三楼外文书库实拍</strong><small>绿色楼层门牌、玻璃门与高书架</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.sohu.com/a/338741659_699081" target="_blank" rel="noreferrer">
+        <span class="source-num">49</span><span><strong>三楼阅览桌改造实拍</strong><small>木质阅览桌、台灯、桌面插座与浅绿卷帘</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://sxdxxsc.ctgu.edu.cn/info/10506/95037.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">50</span><span><strong>中心体育场西看台实拍</strong><small>白色膜棚、桁架、蓝色座席、楼梯与跑道边带</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://xjc.ctgu.edu.cn/info/1248/2582.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">51</span><span><strong>校方外围看台整修照片</strong><small>北侧浅色石阶、嵌入式花槽及坡地</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://xiaoyuan.youth.cn/zthd/202501/t20250111_15766088.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">52</span><span><strong>三峡大学校史馆导览视频</strong><small>圆门、铜色浮雕、民俗馆入口与展柜实拍</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.ctdsb.net/c1673_202501/2350866.html" target="_blank" rel="noreferrer">
+        <span class="source-num">53</span><span><strong>校史馆序厅与展区实拍</strong><small>求索立柱镂空字、弧形灯箱与悬挑斜面展柜</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.sohu.com/a/256530985_699081" target="_blank" rel="noreferrer">
+        <span class="source-num">54</span><span><strong>三峡大学发布的校友老照片</strong><small>葛洲坝水电工程学院施工旧照及馆舍旧影</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.sohu.com/a/254855211_699081" target="_blank" rel="noreferrer">
+        <span class="source-num">55</span><span><strong>葛洲坝水电工程学院水工系校友旧照</strong><small>葛洲坝、乌江渡实习，毕业留影与毕业设计答辩</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.cggc.ceec.net.cn/col/col48686/index.html" target="_blank" rel="noreferrer">
+        <span class="source-num">56</span><span><strong>葛洲坝集团历史沿革</strong><small>葛洲坝工程与三峡工程开工时间</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://science.nasa.gov/earth/earth-observatory/three-gorges-dam-china-7769/" target="_blank" rel="noreferrer">
+        <span class="source-num">57</span><span><strong>三峡坝区 Landsat 影像</strong><small>NASA Earth Observatory ／ Jesse Allen，2004 年和 2006 年展板裁图</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.ctg.com.cn/sxjt/xwzx55/zhxw23/769909/index.html" target="_blank" rel="noreferrer">
+        <span class="source-num">58</span><span><strong>三峡坝址中堡岛遗址</strong><small>遗址出土石器与陶器的展陈说明</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://k.sina.cn/article_1628010013_6109761d020011ncq.html" target="_blank" rel="noreferrer">
+        <span class="source-num">59</span><span><strong>2023 年基石广场校方日夜实拍</strong><small>四块岩芯的前后关系、圆形阶台和地埋灯，梁刚摄影</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://commons.wikimedia.org/wiki/File:%E4%B8%89%E5%B3%A1%E5%A4%A7%E5%AD%A6%E6%B0%B4%E7%94%B5%E6%A5%BC2.jpg" target="_blank" rel="noreferrer">
+        <span class="source-num">60</span><span><strong>2018 年水电楼正门斜视旧照</strong><small>2018 年 3 月 13 日拍摄。用于核对红字、石框和窗带，Fxqf 摄影，CC BY-SA 4.0。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://commons.wikimedia.org/wiki/File:%E4%B8%89%E5%B3%A1%E5%A4%A7%E5%AD%A6%E6%B0%B4%E7%94%B5%E6%A5%BC.jpg" target="_blank" rel="noreferrer">
+        <span class="source-num">61</span><span><strong>2017 年水电楼正门正面旧照</strong><small>2017 年 5 月 23 日拍摄。用于核对门扇分格、门贴和门后可见的灯具，Fxqf 摄影，CC BY-SA 4.0。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.bilibili.com/video/BV1voaRzyEMW/?t=21" target="_blank" rel="noreferrer">
+        <span class="source-num">62</span><span><strong>三峡大学校园风光视频</strong><small>校方于 2025 年 9 月 8 日发布，约第 21 秒可见水电楼横窗和挑檐。拍摄日期未注明。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://syw.ctgu.edu.cn/info/1003/5347.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">63</span><span><strong>大学生体育馆 2026 年 11 月实拍</strong><small>蓝色运动地坪、白色梁柱、短边绿座和看台下入场门洞</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://news.hubeidaily.net/mobile/c_5646065.html" target="_blank" rel="noreferrer">
+        <span class="source-num">64</span><span><strong>大学生体育馆 2026 年 6 月全景</strong><small>两侧看台、屋架高度和屋顶中央采光带</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://syw.ctgu.edu.cn/info/1004/4946.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">65</span><span><strong>大学生体育馆 2026 年 4 月实拍</strong><small>北看台蓝黄红座椅、灰阶、窗帘和钢扶栏</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://sxdxxsc.ctgu.edu.cn/info/10521/97697.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">66</span><span><strong>中心体育场 2026 年 9 月航拍</strong><small>北端的露天石看台、中央台阶、阶脚通道及北侧林带</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://news.hubeidaily.net/pc/c_5284969.html" target="_blank" rel="noreferrer">
+        <span class="source-num">67</span><span><strong>西二门建成实拍</strong><small>2026 年 3 月刊出，拍摄日期未注明。可见黄黑分隔岛、自行车标线和工程训练中心的沿街窗面。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://xjc.ctgu.edu.cn/info/1151/2942.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">68</span><span><strong>三峡大学西二门周边规划图</strong><small>求学路接新大学路的路口、两侧人行道和相邻建筑轮廓</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://syw.ctgu.edu.cn/info/1003/5026.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">69</span><span><strong>沁苑食堂 2026 年 5 月现场</strong><small>餐厅的灰墙、柜台和条形照明。食堂位置、轮廓及门前铺地另以校图和航拍配准。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://sxdxxsc.ctgu.edu.cn/info/10522/97987.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">70</span><span><strong>沁苑运动场 2026 年 10 月现场</strong><small>院运会的砖红跑道、白色分道线、人工草坪和场边细钢网。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.google.com/maps/@30.73036,111.30561,20z/data=!3m1!1e3" target="_blank" rel="noreferrer">
+        <span class="source-num">71</span><span><strong>水电基石广场北侧卫星影像</strong><small>云林路上的东西两处斑马线、广场车行口和对侧水科学楼。图中可见迁建后的广场，拍摄日期未注明。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.google.com/maps/@30.73037,111.30852,20z/data=!3m1!1e3" target="_blank" rel="noreferrer">
+        <span class="source-num">72</span><span><strong>大学路与云林路交叉口卫星影像</strong><small>四侧过街带、停止线和弧形路缘。拍摄日期未注明。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.google.com/maps/@30.73005,111.30657,20z/data=!3m1!1e3" target="_blank" rel="noreferrer">
+        <span class="source-num">73</span><span><strong>科学楼西侧院路卫星影像</strong><small>云林路入口、院路与水电楼前车道的接缝。拍摄日期未注明。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://syw.ctgu.edu.cn/info/1008/4229.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">74</span><span><strong>求索广场俯拍</strong><small>两侧弧形水池、方池、花池和广场分格。校方于 2025 年 10 月发布。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.google.com/maps/@30.726535,111.308615,20z/data=!3m1!1e3" target="_blank" rel="noreferrer">
+        <span class="source-num">75</span><span><strong>求索广场西口卫星影像</strong><small>斑马线与广场、沿溪路和来路的相对位置。拍摄日期未注明。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.720yun.com/vr/6f02e9r8w4w" target="_blank" rel="noreferrer">
+        <span class="source-num">76</span><span><strong>水电楼正面 720° 航拍</strong><small>二胖的作品于 2022 年 10 月创建，拍摄日期未注明。正面可见塔冠、横窗和两翼，楼前仍为迁建前的草坪。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://www.720yun.com/vr/06aj5dsusn8" target="_blank" rel="noreferrer">
+        <span class="source-num">77</span><span><strong>水电基石广场与云林路 720° 航拍</strong><small>wtsrose 的七机位作品于 2024 年 9 月 2 日创建，拍摄日期未注明。从「电气科学楼」向西可看水电基石广场和两组斑马线。「北门」机位可核对黄河路折线过街带、凝聚新天地与国际学术交流中心的体量关系。另有中心体育场、欣苑公寓、欣苑 8 号楼、图书馆和沁苑运动场（机位标作「南苑体育场」）。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://xyh.univs.cn/a/xyh_xyh_sxdx/260430/2039851.shtml?source=xyh" target="_blank" rel="noreferrer">
+        <span class="source-num">78</span><span><strong>2026 年校方刊出的两栋水电建筑实拍</strong><small>4 月 30 日发布，照片拍摄日期未注明。可核对水电楼塔冠和两栋楼的体量关系，以及水科学楼深浅相间的竖窗。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://sxdxxsc.ctgu.edu.cn/info/10772/97337.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">79</span><span><strong>中心体育场校方活动照片</strong><small>2026 年 4 月 16 日活动现场，可核对草皮颜色及蓝色看台。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=111.304037,30.722705,111.308003,30.726564&amp;bboxSR=4326&amp;imageSR=3857&amp;size=1020,1155&amp;format=jpg&amp;f=image" target="_blank" rel="noreferrer">
+        <span class="source-num">80</span><span><strong>欣苑楼栋与支路卫星影像</strong><small>与两处欣苑全景交叉核对宿舍、食堂、院场和接道的位置。拍摄日期未注明。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://xjc.ctgu.edu.cn/info/1150/3412.htm" target="_blank" rel="noreferrer">
+        <span class="source-num">81</span><span><strong>欣苑学生社区改造验收</strong><small>校方于 2026 年 9 月 11 日发布，记录 9 月 10 日验收。附局部室内实拍，外侧入口和完整室内动线待核对。</small></span><span class="source-arrow">↗</span>
+      </a>
+      <a href="https://news.hubeidaily.net/pc/c_5284969.html" target="_blank" rel="noreferrer">
+        <span class="source-num">82</span><span><strong>北大门交通改造实拍</strong><small>2026 年 3 月 21 日发布，拍摄日期未注明。交通安防段可见门翼间三座分流岛和减速带，智能门禁段有柜机及欢迎屏的近照。</small></span><span class="source-arrow">↗</span>
+      </a>
     </div>
     <div class="dialog-note"><span class="note-mark">i</span>资料最后核对时间：2026 年 11 月。页面用于校园空间展示与交互演示。</div>
   </dialog>
 
-  <script defer src="vendor/three.min.js"></script>
+  <script defer src="vendor/three.min.js?v=d21f0a6e"></script>
   <script defer src="vendor/OrbitControls.js"></script>
-  <script defer src="data/campus.js"></script>
-  <script defer src="data/elevation.js"></script>
-  <script defer src="src/model.js"></script>
-  <script defer src="src/app.js"></script>
+  <script defer src="src/scene-assets.js?v=d4f55141"></script>
+  <script defer src="data/campus.js?v=9a40cfab"></script>
+  <script defer src="data/elevation.js?v=7b125765"></script>
+  <script defer src="src/model.js?v=c606eac4"></script>
+  <script defer src="src/campus-geometry.js?v=a7b71874"></script>
+  <script defer src="src/walk-scenery.js?v=e2b706e8"></script>
+  <script defer src="src/north-approach-ground.js?v=cd3f5e85"></script>
+  <script defer src="data/north-gate-initial.js?v=67a22f55"></script>
+  <script defer src="src/gate-occlusion.js?v=4dedaed3"></script>
+  <script defer src="src/north-gate-frontages.js?v=ce35439a"></script>
+  <script defer src="src/north-gate-street.js?v=539b1383"></script>
+  <script defer src="src/walk-planting.js?v=a87f0abe"></script>
+  <script defer src="src/north-gate.js?v=97abcb2a"></script>
+  <script defer src="src/walk-reflections.js?v=e78499ac"></script>
+  <script defer src="src/walk.js?v=fe937ff3"></script>
+  <script defer src="src/app.js?v=983484cb"></script>
+  <script>
+    // This runs before the deferred scripts, including when opened from disk.
+    (() => {
+      const panel = document.getElementById("scene-loader");
+      const shell = document.querySelector(".app-shell");
+      const message = document.getElementById("scene-loader-message");
+      const progress = document.getElementById("scene-progress");
+      const count = document.getElementById("scene-progress-count");
+      const progressRow = document.getElementById("scene-loader-progress");
+      const hint = document.getElementById("scene-loader-hint");
+      const retry = document.getElementById("scene-retry");
+      const scripts = [...document.querySelectorAll("script[defer][src]")];
+      const sources = new Set(scripts.map(script => script.src));
+      const received = new Set();
+      let phase = "resources";
+      let slowTimer;
+      let observer;
+
+      function showSlowHint() {
+        clearTimeout(slowTimer);
+        hint.hidden = retry.hidden = true;
+        slowTimer = setTimeout(() => { hint.hidden = retry.hidden = false; }, 8000);
+      }
+
+      function updateCount() {
+        progress.value = received.size;
+        count.textContent = `${received.size} / ${sources.size} 个文件`;
+      }
+
+      function record(url) {
+        if (phase !== "resources" || !sources.has(url) || received.has(url)) return;
+        received.add(url);
+        updateCount();
+        showSlowHint();
+      }
+
+      function fail(text) {
+        if (phase === "failed") return;
+        phase = "failed";
+        observer?.disconnect();
+        clearTimeout(slowTimer);
+        message.textContent = text;
+        panel.hidden = false;
+        shell.inert = true;
+        shell.setAttribute("aria-busy", "true");
+        hint.hidden = progressRow.hidden = true;
+        retry.hidden = false;
+      }
+
+      progress.max = sources.size;
+      count.hidden = false;
+      updateCount();
+      showSlowHint();
+      for (const script of scripts) {
+        script.addEventListener("load", () => record(script.src), { once: true });
+        script.addEventListener("error", () => fail("校园资源加载失败，请重新加载。"), { once: true });
+      }
+      if (window.PerformanceObserver?.supportedEntryTypes?.includes("resource")) {
+        observer = new PerformanceObserver(entries => {
+          for (const entry of entries.getEntries()) record(entry.name);
+        });
+        observer.observe({ type: "resource", buffered: true });
+      }
+      window.addEventListener("error", event => {
+        if (phase === "resources" && sources.has(event.filename)) fail("校园场景初始化失败，请重新加载。");
+      });
+      retry.addEventListener("click", () => location.reload());
+
+      window.CampusLoading = {
+        get failed() { return phase === "failed"; },
+        get active() { return phase !== "ready"; },
+        stage(text, switching = false) {
+          phase = "scene";
+          observer?.disconnect();
+          message.textContent = text;
+          progress.removeAttribute("value");
+          count.hidden = true;
+          progressRow.hidden = false;
+          panel.classList.toggle("scene-loader-switching", switching);
+          panel.hidden = false;
+          shell.inert = true;
+          shell.setAttribute("aria-busy", "true");
+          showSlowHint();
+        },
+        progress(loaded, total) {
+          progress.max = total;
+          progress.value = loaded;
+          count.textContent = `${loaded} / ${total} 个文件`;
+          count.hidden = false;
+          showSlowHint();
+        },
+        ready() {
+          phase = "ready";
+          clearTimeout(slowTimer);
+          panel.hidden = true;
+          shell.inert = false;
+          shell.removeAttribute("aria-busy");
+        },
+        fail,
+      };
+    })();
+  </script>
 </body>
 </html>

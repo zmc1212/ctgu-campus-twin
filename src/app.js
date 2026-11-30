@@ -1,4 +1,6 @@
 (() => {
+  const loading = window.CampusLoading;
+  if (loading.failed) return;
   const T = window.THREE;
   T.ColorManagement.legacyMode = false;
   const campus = window.CAMPUS;
@@ -6,14 +8,26 @@
   const get = (id) => document.getElementById(id);
   const viewport = get("viewport");
   const labels = get("labels");
-  const status = get("scene-status");
-  const error = get("scene-error");
   const locate = new Map(campus.landmarks.map((place) => [place.id, place]));
+  const walkEntries = new Map([
+    ["north-gate", ["步行看北大门", "north-gate"]],
+    ["hydro", ["步行看水电楼", "hydro"]],
+    ["library", ["步行到图书馆", "library"]],
+    ["xinyuan", ["步行去欣苑公寓", "xinyuan"]],
+    ["qiusuo", ["沿求索溪看桃花", "qiusuo-blossom"]],
+    ["humanities", ["步行到文科楼群", "humanities"]],
+    ["gymnasium", ["步行进大学生体育馆", "gym-front"]],
+    ["bio-materials", ["步行到生材楼入口", "bio-entry"]],
+    ["south-gate", ["步行看南门", "south-gate"]],
+    ["west-second-gate", ["沿求学路步行", "qiuxue-road"]],
+    ["xiling-second-road", ["步行到西陵二路", "xiling-second-road"]],
+  ]);
   const categories = {
     all: ["全部", ""],
     academic: ["教学科研", "学"],
     landscape: ["山水景观", "水"],
     sport: ["运动设施", "体"],
+    life: ["学生生活", "住"],
     gate: ["校园入口", "门"],
   };
   const map = get("minimap");
@@ -37,6 +51,10 @@
   const poiDetail = get("poi-detail");
   const topView = get("top-view");
   const overview = get("overview");
+  const walkView = get("walk-view");
+  const walkHud = get("walk-hud");
+  const stationNames = new Map([...walkHud.querySelectorAll("#gate-station option, #south-station option")]
+    .map(option => [option.value, option.textContent]));
   const sources = get("sources");
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let minimapDirty = true;
@@ -53,10 +71,14 @@
   let camera;
   let controls;
   let campusScene;
+  let walk;
   let routeLine;
   let raycaster;
   let needsRender = true;
+  let sceneChange = 0;
+  const afterPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const markers = new Map();
+  const renderSize = new T.Vector2();
   const boundsCenter = new T.Vector3(0, 22, 0);
   const overviewOffset = new T.Vector3(590, 980, 1370);
   const cameraDistance = overviewOffset.length();
@@ -76,6 +98,13 @@
       make("p", "detail-subtitle", place.subtitle),
       make("p", "detail-description", place.description),
     );
+    const walkLink=walkEntries.get(place.id);
+    if (walkLink) {
+      const [label,stop]=walkLink,enter=make("button","detail-walk",label);
+      enter.type="button";
+      enter.addEventListener("click",()=>enterWalkAt(stop));
+      poiDetail.append(enter);
+    }
     poiDetail.dataset.category = place.category;
   }
 
@@ -150,12 +179,56 @@
     if (total) total.textContent = campus.landmarks.length;
     listPlaces();
     updateRouteControls();
-    overview.addEventListener("click", () => showMode("overview"));
-    topView.addEventListener("click", () => showMode("top"));
+    overview.addEventListener("click", () => changeScene("正在打开校园沙盘", () => showMode("overview"), loadOverview));
+    topView.addEventListener("click", () => changeScene("正在打开校园俯视图", () => showMode("top"), loadOverview));
+    walkView.addEventListener("click", () => {
+      if(mode!=="walk" && walkEntries.has(selected.id)) enterWalkAt(walkEntries.get(selected.id)[1]);
+      else if(mode!=="walk") changeScene("正在打开地面漫游", () => showMode("walk"));
+    });
+    const exitButton = get("walk-exit");
+    async function exitWalk() {
+      if (mode !== "walk" || loading.active) return;
+      const switched = await changeScene("正在打开校园沙盘", () => {
+        showMode("overview", false);
+        const stop=walk?.stop??"";
+        if(stop==="hydro" || stop.startsWith("hydro-")) choose(locate.get("hydro"),true);
+        else if(["gym-front","gym-entry","gym-court"].includes(stop)) choose(locate.get("gymnasium"),true);
+        else if(walk?.atNorthGate) choose(locate.get("north-gate"),true);
+        else if(Object.hasOwn(window.CampusLibraryLobby.stops,stop)) choose(locate.get("library"),true);
+        else if(Object.hasOwn(window.CampusBioForecourt.stops,stop)) choose(locate.get("bio-materials"),true);
+        else if(["qiusuo-blossom","qiusuo-blossom-path"].includes(stop)) choose(locate.get("qiusuo"),true);
+        else if(Object.hasOwn(window.CampusWalkLandscape.humanities.stops,stop)) choose(locate.get("humanities"),true);
+        else if(Object.hasOwn(window.CampusWalkLandscape.xinyuan.stops,stop)) choose(locate.get("xinyuan"),true);
+        else if(["south-gate","south-gate-outside"].includes(stop)) choose(locate.get("south-gate"),true);
+        else if(Object.hasOwn(window.CampusSouthApproach.westGate.stops,stop)) choose(locate.get("west-second-gate"),true);
+        else if(Object.hasOwn(window.CampusXilingJunction.stops,stop)) choose(locate.get("xiling-second-road"),true);
+      }, loadOverview);
+      if (switched) walkView.focus({ preventScroll: true });
+    }
+    exitButton.addEventListener("click", exitWalk);
+    // Some touch browsers suppress the compatibility click immediately after a canvas drag.
+    let exitTouch;
+    exitButton.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "touch" && event.isPrimary) exitTouch = event;
+    });
+    exitButton.addEventListener("pointercancel", () => { exitTouch = null; });
+    exitButton.addEventListener("pointerup", (event) => {
+      const start = exitTouch;
+      exitTouch = null;
+      if (start?.pointerId === event.pointerId && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < 9) {
+        event.preventDefault();
+        exitWalk();
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (mode === "walk" && event.key === "Escape" && !sources.open && !event.defaultPrevented) {
+        exitWalk();
+      }
+    });
     get("reset-view").addEventListener("click", () => {
       routeStep = -1;
       pauseRoute();
-      showMode("overview");
+      changeScene("正在打开校园沙盘", () => showMode("overview"), loadOverview);
     });
     for (const button of layerButtons) {
       button.addEventListener("click", () => {
@@ -186,7 +259,7 @@
       startRouteStep(Math.min(track.length - 1, routeStep + 1));
     });
     map.addEventListener("click", (event) => {
-      if (!controls) return;
+      if (!controls || mode === "walk") return;
       const rect = map.getBoundingClientRect();
       const x = left + ((event.clientX - rect.left) * map.width / rect.width - mapOffsetX) / mapScale;
       const y = top + ((event.clientY - rect.top) * map.height / rect.height - mapOffsetY) / mapScale;
@@ -203,6 +276,13 @@
     campusScene?.mark(place);
     minimapDirty = true;
     needsRender = true;
+    if (focus && mode === "walk") {
+      if (!fromRoute && ["library","qiusuo","north-gate"].includes(place.id)) {
+        enterWalkAt(place.id === "qiusuo" ? "river" : place.id);
+        return;
+      }
+      showMode("overview", false);
+    }
     if (focus) focusPoint(place.x, place.y, mode === "top" ? 1.9 : 2.25);
   }
 
@@ -233,6 +313,8 @@
     if (!renderer) return;
     const bounds = viewport.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
+    renderer.getSize(renderSize);
+    if (bounds.width === renderSize.x && bounds.height === renderSize.y) return;
     const ratio = bounds.width / bounds.height;
     const height = Math.max(1020, (ratio < 1 ? 1460 : 1420) / ratio);
     camera.left = -height * ratio / 2;
@@ -241,6 +323,7 @@
     camera.bottom = -height / 2;
     camera.updateProjectionMatrix();
     renderer.setSize(bounds.width, bounds.height);
+    walk?.size(bounds.width, bounds.height);
     needsRender = true;
   }
 
@@ -270,21 +353,108 @@
     moveCamera(target, offset, zoom);
   }
 
-  function showMode(next) {
+  function reportSceneFailure(failure) {
+    loading.fail("三维场景暂时无法显示，请重新加载。");
+    console.error(failure);
+  }
+
+  async function changeScene(message, update, prepare, build) {
+    if (loading.failed) return false;
+    const request = ++sceneChange;
+    const current = () => request === sceneChange;
+    const focused = document.activeElement;
+    walk.cancelPending();
+    loading.stage(message, true);
+    try {
+      if (prepare) {
+        await prepare((loaded,total) => {
+          if (current()) loading.progress(loaded,total);
+        });
+        if (!current()) return false;
+      }
+      loading.stage("正在生成场景模型", true);
+      await afterPaint();
+      if (!current()) return false;
+      if (build) await build(current);
+      if (!current()) return false;
+      update();
+      resize();
+      await drawPreparedScene(current, true);
+      if (!current()) return false;
+      loading.ready();
+      focused?.focus({ preventScroll: true });
+      return true;
+    } catch (failure) {
+      if (request === sceneChange) reportSceneFailure(failure);
+      return false;
+    }
+  }
+
+  async function drawPreparedScene(current, switching = false) {
+    loading.stage("正在准备场景材质", switching);
+    await afterPaint();
+    if (!current()) return;
+    if (mode === "walk") await walk.prepareDrawing(current);
+    else await window.CampusWalkScenery.preparePrograms(renderer,scene,camera,current);
+    if (!current()) return;
+    loading.stage("正在绘制场景", switching);
+    await afterPaint();
+    if (!current()) return;
+    const time = performance.now();
+    if (travel) travel.time = time;
+    paintFrame(time);
+    await afterPaint();
+  }
+
+  function enterWalkAt(stop) {
+    const name = window.CampusWalk.stopName(stop) ?? stationNames.get(stop);
+    if (name) changeScene(`正在前往 ${name}`, () => showWalkAt(stop), progress => prepareWalkStop(stop, progress),
+      current => walk.prepareStop(stop,current,message=>loading.stage(message,true)));
+  }
+
+  function prepareWalkStop(stop, progress) {
+    return Promise.all([
+      walk.gateReady,
+      window.CampusWalk.needsCampus(stop) ? walk.loadCampus(progress) : undefined,
+    ]);
+  }
+
+  function showWalkAt(stop) {
+    showMode("walk",false);
+    walk.jump(stop);
+  }
+
+  function showMode(next, animate = true) {
+    if (next !== "walk") prepareOverview();
     mode = next;
-    overview.setAttribute("aria-pressed", String(mode === "overview"));
-    topView.setAttribute("aria-pressed", String(mode === "top"));
-    overview.classList.toggle("is-active", mode === "overview");
-    topView.classList.toggle("is-active", mode === "top");
+    const walking = mode === "walk";
+    for (const [key, button] of [["overview", overview], ["top", topView], ["walk", walkView]]) {
+      button.setAttribute("aria-pressed", String(mode === key));
+      button.classList.toggle("is-active", mode === key);
+    }
+    walkHud.hidden = !walking;
+    viewport.dataset.walk = String(walking);
+    viewport.closest(".workspace").dataset.walk = String(walking);
+    walk?.setActive(walking);
     if (controls) {
+      controls.enabled = !walking;
       controls.enableRotate = mode !== "top";
       controls.mouseButtons.LEFT = mode === "top" ? T.MOUSE.PAN : T.MOUSE.ROTATE;
       controls.touches.ONE = mode === "top" ? T.TOUCH.PAN : T.TOUCH.ROTATE;
     }
+    if (renderer) {
+      renderer.shadowMap.needsUpdate = true;
+      renderer.toneMappingExposure = walking ? 0.94 : 1;
+    }
+    if (walking) {
+      pauseRoute();
+      travel = null;
+      return;
+    }
     if (mode === "top") {
-      moveCamera(boundsCenter, new T.Vector3(0, cameraDistance, 0.08), 0.96);
+      moveCamera(boundsCenter, new T.Vector3(0, cameraDistance, 0.08), 0.96, animate);
     } else {
-      moveCamera(boundsCenter, overviewOffset, 1);
+      moveCamera(boundsCenter, overviewOffset, 1, animate);
     }
   }
 
@@ -402,18 +572,28 @@
       start = event.button === 0 ? [event.clientX, event.clientY] : null;
     });
     renderer.domElement.addEventListener("pointerup", (event) => {
-      if (!start || Math.hypot(start[0] - event.clientX, start[1] - event.clientY) > 5 || !campusScene.layers.buildings.visible) return;
+      if (mode === "walk" || !start || Math.hypot(start[0] - event.clientX, start[1] - event.clientY) > 5 || !campusScene.layers.buildings.visible) return;
       const box = viewport.getBoundingClientRect();
       pointer.set((event.clientX - box.left) / box.width * 2 - 1, -(event.clientY - box.top) / box.height * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(campusScene.layers.buildings.children.filter((item) => item.isMesh));
-      const place = locate.get(hits[0]?.object.userData.landmark);
+      const hits = raycaster.intersectObjects(campusScene.layers.buildings.children, true);
+      const surface = hits.find((hit) => hit.object.isMesh);
+      const place = locate.get(surface?.object.userData.landmark);
       if (place) choose(place);
     });
   }
 
   function render(time) {
+    if (loading.failed) return;
+    if (!loading.active) paintFrame(time);
     requestAnimationFrame(render);
+  }
+
+  function paintFrame(time) {
+    if (mode === "walk") {
+      walk.tick(time);
+      return;
+    }
     if (playing && time - lastStopAt > 4100) {
       if (routeStep < track.length - 1) startRouteStep(routeStep + 1);
       else pauseRoute();
@@ -429,49 +609,9 @@
     needsRender = false;
   }
 
-  function boot() {
-    buildUI();
-    minimapBase();
-    drawMinimap();
-    try {
-      renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
-    } catch {
-      if (status) status.hidden = true;
-      error.hidden = false;
-      return;
-    }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
-    renderer.outputEncoding = T.sRGBEncoding;
-    renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = T.PCFSoftShadowMap;
-    renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
-    renderer.domElement.classList.add("campus-canvas");
-    renderer.domElement.tabIndex = 0;
-    renderer.domElement.setAttribute("aria-label", "三峡大学校园三维模型");
-    viewport.prepend(renderer.domElement);
+  function prepareOverview() {
+    if (campusScene) return;
     scene = new T.Scene();
-    camera = new T.OrthographicCamera(-700, 700, 500, -500, 1, 4300);
-    controls = new T.OrbitControls(camera, renderer.domElement);
-    controls.listenToKeyEvents(renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.115;
-    controls.rotateSpeed = 0.66;
-    controls.minPolarAngle = 0;
-    controls.maxPolarAngle = Math.PI * 0.448;
-    controls.minZoom = 0.61;
-    controls.maxZoom = 6.5;
-    controls.addEventListener("start", () => {
-      travel = null;
-      pauseRoute();
-    });
-    controls.addEventListener("change", () => {
-      needsRender = true;
-      minimapDirty = true;
-    });
-
     scene.add(new T.HemisphereLight(0xe1f4ed, 0x4f6564, 1.24));
     const key = new T.DirectionalLight(0xffecd1, 1.70);
     key.position.set(-470, 990, 310);
@@ -491,27 +631,92 @@
     grid.material.opacity = 0.19;
     scene.add(grid);
     campusScene = model.createCampusScene(scene);
+    for (const button of layerButtons) {
+      const layer = campusScene.layers[button.dataset.layer];
+      if (layer) layer.visible = button.getAttribute("aria-pressed") === "true";
+    }
     campusScene.mark(selected);
     const points = campus.route.flatMap((stop) => stop.points);
     routeLine = model.ribbon(scene, points, 4.1, new T.MeshBasicMaterial({
       color: 0xffd28c, side: T.DoubleSide, toneMapped: false,
     }), 2.65);
-    routeLine.visible = false;
+    routeLine.visible = routeStep >= 0;
+    window.CampusNorthGate.refineMaterials().then(() => { needsRender = true; }, () => {});
+  }
+
+  async function loadOverview(progress) {
+    if (campusScene) return;
+    await window.CampusSceneAssets.load("overview", progress);
+    await window.CampusNorthGate.loadYifuSamples();
+  }
+
+  async function boot() {
+    loading.stage("正在初始化三维引擎");
+    await afterPaint();
+    buildUI();
+    minimapBase();
+    drawMinimap();
+    try {
+      renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    } catch {
+      loading.fail("无法启动三维场景。请重新加载，或使用支持 WebGL 的浏览器。");
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
+    renderer.outputEncoding = T.sRGBEncoding;
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+    renderer.domElement.classList.add("campus-canvas");
+    renderer.domElement.tabIndex = 0;
+    renderer.domElement.setAttribute("aria-label", "三峡大学校园三维模型");
+    viewport.prepend(renderer.domElement);
+    camera = new T.OrthographicCamera(-700, 700, 500, -500, 1, 4300);
+    controls = new T.OrbitControls(camera, renderer.domElement);
+    controls.listenToKeyEvents(renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.115;
+    controls.rotateSpeed = 0.66;
+    controls.minPolarAngle = 0;
+    controls.maxPolarAngle = Math.PI * 0.448;
+    controls.minZoom = 0.61;
+    controls.maxZoom = 6.5;
+    controls.addEventListener("start", () => {
+      travel = null;
+      pauseRoute();
+    });
+    controls.addEventListener("change", () => {
+      needsRender = true;
+      minimapDirty = true;
+    });
+
+    walk = window.CampusWalk.create(renderer, enterWalkAt);
     moveCamera(boundsCenter, overviewOffset, 1, false);
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(viewport);
     connectPick();
-    if (status) status.hidden = true;
+    const walkStopFromHash = () => location.hash.slice(1);
+    const requestedStop = walkStopFromHash() || "north-gate";
+    if (window.CampusWalk.needsCampus(requestedStop)) loading.stage("正在加载校内漫游");
+    await prepareWalkStop(requestedStop, loading.progress);
+    loading.stage("正在生成入口场景");
+    await afterPaint();
+    const initialStop = window.CampusWalk.hasStop(requestedStop) ? requestedStop : "north-gate";
+    await walk.prepareStop(initialStop, () => true, loading.stage);
+    showWalkAt(initialStop);
+    await drawPreparedScene(() => true);
+    if (renderer.getContext().isContextLost()) throw new Error("WebGL context lost before the first campus frame");
+    window.addEventListener("hashchange",()=>{const stop=walkStopFromHash();if(stop) enterWalkAt(stop);});
     viewport.dataset.ready = "true";
+    loading.ready();
     requestAnimationFrame(render);
+    const latestStop = walkStopFromHash() || "north-gate";
+    if (latestStop !== requestedStop) enterWalkAt(latestStop);
   }
 
-  try {
-    boot();
-  } catch (failure) {
-    if (status) status.hidden = true;
-    error.hidden = false;
-    console.error(failure);
-  }
+  boot().catch(reportSceneFailure);
 })();

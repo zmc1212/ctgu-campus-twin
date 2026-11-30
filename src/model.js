@@ -216,10 +216,11 @@
     const material = Object.fromEntries(Object.entries(palette).map(([key, value]) => [key, flat(value)]));
     const curb = flat(0x364b45);
     for (const road of roads) {
-      ribbon(group, road.points, road.width + 2.8, curb, 0.86);
-      ribbon(group, road.points, road.width, material[road.kind], 1.02);
+      const tier=road.elevated??0;
+      ribbon(group, road.points, road.width + 2.8, curb, 0.86+tier);
+      ribbon(group, road.points, road.width, material[road.kind], 1.02+tier);
       if (road.kind !== "major") continue;
-      const centerLine = line(group, densify(road.points).map((p) => world(...p, terrainHeight(...p) + 1.4)),
+      const centerLine = line(group, densify(road.points).map((p) => world(...p, terrainHeight(...p) + 1.4+tier)),
         new T.LineDashedMaterial({ color: 0xd7d7b2, dashSize: 6, gapSize: 8, transparent: true, opacity: 0.7 }));
       centerLine.computeLineDistances();
     }
@@ -316,6 +317,11 @@
         return [Math.cos(a) * width * 0.29, Math.sin(a) * width * 0.29];
       }), true);
       for (const s of [-1, 1]) drawLine([[-width / 2, half * s], [-width / 2, (half - 5) * s], [width / 2, (half - 5) * s], [width / 2, half * s]]);
+      if (field.name === "中心体育场") {
+        const stand = window.CampusStadiumStand.build();
+        stand.position.copy(world(field.x, field.y, height(field.x - 25.4, field.y)));
+        group.add(stand);
+      }
     }
   }
 
@@ -346,10 +352,73 @@
       const area = item.polygon || rectangle(x, y, w, d, angle);
       const surfaceLevels = area.map((point) => terrainHeight(...point));
       const floor = Math.min(terrainHeight(x, y), ...surfaceLevels) - 0.25;
+      const radius = Math.max(...area.map(([a, b]) => Math.hypot(a - x, b - y)));
+      footprints.push({ area, x, y, radius });
+
+      if (item.id === "north-gate") {
+        const landmark = window.CampusNorthGate.model();
+        const mount = new T.Group();
+        const grade = terrainHeight(x, y) + 1.11;
+        const east = (terrainHeight(x + 8, y) - terrainHeight(x - 8, y)) / 16;
+        const south = (terrainHeight(x, y + 8) - terrainHeight(x, y - 8)) / 16;
+        // Fit the coarse map's road grade while keeping vertical faces plumb.
+        mount.matrix.set(1,0,0,0, east,1,south,0, 0,0,1,0, 0,0,0,1);
+        mount.matrix.multiply(new T.Matrix4().makeRotationY(Math.PI - T.MathUtils.degToRad(angle)));
+        mount.matrix.setPosition(world(x, y, grade));
+        mount.matrixAutoUpdate = false;
+        landmark.position.z = window.CampusNorthApproachGround.stoneOffset;
+        for (const polygon of landmark.userData.walls) {
+          const shape = new T.Shape(polygon.map(([a,b]) => new T.Vector2(a,-b)));
+          const support = new T.ExtrudeGeometry(shape,{depth:1.58,bevelEnabled:false});
+          support.rotateX(-Math.PI/2);
+          const base = new T.Mesh(support,materials[1]);
+          base.position.y = -1.58;
+          base.userData.landmark = item.id;
+          landmark.add(base);
+        }
+        mount.add(landmark);
+        group.add(mount);
+        keyed.set(item.id, { height:grade+h, area, x, y });
+        continue;
+      }
+
+      if(item.id==="south-gate"){
+        const grade=terrainHeight(x,y)+.48;
+        const gate=window.CampusSouthGate.model({overview:true,level:(u,s)=>{
+          const c=Math.cos(window.CampusSouthGate.bearing),v=Math.sin(window.CampusSouthGate.bearing);
+          return terrainHeight(x+u*c+s*v,y-u*v+s*c)-terrainHeight(x,y);
+        }});
+        gate.position.copy(world(x,y,grade));gate.rotation.y=window.CampusSouthGate.bearing;
+        gate.userData.landmark=item.id;group.add(gate);
+        keyed.set(item.id,{height:grade+h,area,x,y});continue;
+      }
+
+      if(item.id==="yifu" || item.id==="engineering"){
+        const grade=Math.max(...surfaceLevels)+.08;
+        prism(group,area,floor,grade-floor,materials).userData.landmark=item.id;
+        const model=item.id==="yifu"?window.CampusYifuBuilding.build():window.CampusMusicJunction.buildEngineering();
+        const library=buildings.find(b=>b.id==="library");
+        model.position.copy(world(library.x,library.y,grade));
+        model.userData.landmark=item.id;group.add(model);
+        keyed.set(item.id,{height:grade+h,area,x,y});continue;
+      }
+
+      // 漫游模型已经按实拍做了双弧翼、退后中厅、格栅雨棚和入口台阶。
+      // 沙盘复用同一组局部几何，避免再挤出一块方楼体遮住真实前脸。
+      if (shape === "library" && typeof window.CampusWalkBuildings?.buildLibrary === "function") {
+        const entranceGrade = terrainHeight(x - w / 2, y) + 0.15;
+        const library = window.CampusWalkBuildings.buildLibrary(new T.Group());
+        prism(group, area, floor, entranceGrade - floor, materials).userData.landmark = item.id;
+        library.position.copy(world(x, y, entranceGrade));
+        library.userData.landmark = item.id;
+        group.add(library);
+        keyed.set(item.id, { height: entranceGrade + h, area, x, y });
+        continue;
+      }
+
       const roof = Math.max(...surfaceLevels, floor) + h;
       const walls = prism(group, area, floor, roof - floor, materials);
       walls.userData.landmark = item.id;
-      footprints.push({ area, x, y, radius: Math.max(...area.map(([a, b]) => Math.hypot(a - x, b - y))) });
       if (item.id) keyed.set(item.id, { height: roof, area, x, y });
       const outline = [...area, area[0]];
       line(group, outline.map((p) => world(...p, roof + 0.12)), roofRim);
@@ -406,7 +475,7 @@
           group.add(facade);
         }
       }
-      if (shape === "library" || shape === "hydro") {
+      if (shape === "hydro") {
         const cap = prism(group, rectangle(x + 1, y - 1, w * 0.36, d * 0.54, angle), roof, 3.2, roofGlass);
         cap.userData.landmark = item.id;
         prism(group, rectangle(x + 1, y - 1, w * 0.39, d * 0.58, angle), roof + 3.2, 1.4, materials).userData.landmark = item.id;
@@ -501,5 +570,5 @@
     return { layers, mark, anchor };
   }
 
-  window.CampusModel = { createCampusScene, world, terrainHeight, densify, ribbon, STOP_COLORS };
+  window.CampusModel = { createCampusScene, world, terrainHeight, elevationAt, densify, ribbon, STOP_COLORS };
 })();
