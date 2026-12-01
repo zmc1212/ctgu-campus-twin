@@ -209,8 +209,9 @@
     strips(scene,"大学路第一处横向路口",asphalt,[left,right],1.72);
     ribbon(scene,"综合训练馆北侧横路与过溪桥",asphalt,roadRows(-113,92,x=>
       [-secondHalf,secondHalf].map(d=>[x,grade(secondCrossZ(x)+d)+.018,secondCrossZ(x)+d])),1.72);
-    ribbon(scene,"大学路广场西口",asphalt,[712,721,731,741,751,760.5].map(px=>
-      [-2.32,2.32].map(d=>{const [x,z]=local(px,557+d);return [x,grade(z)+.018,z];})),1.72);
+    const westRoad=inner.sports.westRoad;
+    ribbon(scene,"大学路广场西口",asphalt,roadRows(westRoad.start,westRoad.end,px=>
+      [-westRoad.half,westRoad.half].map(d=>{const [x,z]=local(px,westRoad.z+d);return [x,grade(z)+.018,z];}),10),1.72);
     for(const py of [552.5,561.4]) for(let px=755.3;px<765.4;px+=.59) {
       crossing.push([px,px+.30].map(a=>[-.99,.99].map(d=>{
         const [x,z]=local(a,py+d);return [x,grade(z)+.032,z];

@@ -456,8 +456,9 @@
         yield* checkpoint();
       }
     }
+    const bridge=env.jiuzhang,street=bridge.street;
     for (let z=-90; z<112; z+=range(7.5,11)) {
-      tree(-108+range(-1,1),z,range(6.1,9.3),range(2.8,4.2),"broadleaf");
+      tree(bridge.avenueX(z)-bridge.avenueHalf(z)-3+range(-1,1),z,range(6.1,9.3),range(2.8,4.2),"broadleaf");
       yield* checkpoint();
     }
     for (const [x,z,h,r] of [[-72.1,38.9,5.2,2.6],
@@ -491,7 +492,6 @@
       [-125.4,142.1,6.85,2.94,"broadleaf"],[-136.3,132.0,7.66,3.1,"broadleaf"],
       [-149.2,146.0,7.34,2.76,"ginkgo"],[-155.8,134.6,7.58,2.84,"broadleaf"],[-170.3,145.8,6.92,2.60,"broadleaf"],
       [-140.3,131.5,5.45,2.28,"broadleaf"],[-55.4,129.8,6.40,2.62,"broadleaf"],[-41.6,129.5,7.62,3.27,"ginkgo"]]) tree(x,z,h,r,kind,[.36*Math.sin(z),.24*Math.cos(z)]);
-    const bridge=env.jiuzhang,street=bridge.street;
     yield* checkpoint();
     const measured=window.CampusMusicJunction.plantAvenue(scene,street.junction.pits,groundAt,materials.bark,card,planted,makeRandom(55238));
     for(const item of [...window.CampusYifuWalk.roadsideTrees(bridge.avenueX),...street.junction.trees]){

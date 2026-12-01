@@ -116,7 +116,7 @@
         return dist>.12 && dist<sideWidth(u,sign)-.12;
       }
       if(u>branchWalkEnd && u<=branchEnd && z>=lip(u,1)+.12 && z<=lip(u,1)+sideWidth(u,1))return true;
-      if(z<start || z>287.30)return false;
+      if(z<start || z>sceneryEnd)return false;
       if(u< -outer)return z>=apronStart && inApron(x,z);
       if(u< -kerb-.15)return true;
       if(u<kerb+.15 || u>16.75 || !pavement(u,z))return false;

@@ -42,7 +42,12 @@
     const edge=z=>shore(z,1);
     const roadLevel=x=>top-.36*Math.max(1-smooth(x,west.last-50,west.last-21),smooth(x,east.last+2,east.last+17));
     const walkZ=face+curbWidth*.52;
+    const northRoad={start:-114,end:92};
     const street=window.CampusScienceAvenue.create({avenueX,roadLevel,face,back,walkZ,west});
+    const avenueHalf=z=>z<northRoad.end?mix(5.65,3.65,smooth(z,43,northRoad.end)):
+      mix(3.65,4.7,smooth(z,northRoad.end,street.walkStart));
+    const onApproachRoad=(x,z)=>z>=northRoad.start && z<face && Math.abs(x-avenueX(z))<=avenueHalf(z);
+    const atBridgeRail=x=>x>=west.last-.13 && x<=east.last+.13;
     function tread(f,d) { return mix(f.low,top,Math.min(count,Math.floor((d-near)/run)+1)/count); }
     function upperFloor(x,z) {
       return mix(naturalGround(x,z)+.024,top,smooth(z,stairsZ-6.0,stairsZ-halfStair));
@@ -50,11 +55,12 @@
     function height(x,z) {
       const alongRoad=street.height(x,z);
       if(alongRoad!==null)return alongRoad;
+      if(onApproachRoad(x,z))return street.grade(z);
       if(z>=stairsZ-6.0 && z<stairsZ-halfStair && Math.abs(x-upperPath(z))<.91) return upperFloor(x,z);
       if(z<stairsZ-halfStair-.02 || z>back+.01) return null;
       if(z>=face && z<=back && x>=-151 && x<=-49) {
         const road=roadLevel(x);
-        return (z<=face+curbWidth || z>=back-curbWidth)?road:road-.082;
+        return (z<=face+curbWidth || z>=back-curbWidth)?street.branchY(x,z):road-.082;
       }
       for(const f of ends) {
         const d=(x-f.waterX)*f.side;
@@ -67,10 +73,6 @@
     function ground(x,z,natural) {
       if(z>=window.CampusSouthBank.terrainStart)natural=street.junction.ground(x,z,natural);
       if(z>188.5 && z<street.art.end+1 && x<avenueX(z)-4.7 && x> -187)natural=Math.min(natural,.016);
-      if(z>100){
-        const shoulder=Math.abs(x-avenueX(z))-4.7;
-        natural=mix(Math.min(natural,street.grade(z)-.066),natural,smooth(shoulder,.06,.81));
-      }
       if(z<stairsZ-6.0 || z>back+3.5) return natural;
       if(z<=stairsZ+halfStair) {
         const lane=Math.abs(x-upperPath(z));
@@ -93,8 +95,10 @@
       return natural;
     }
     function canWalk(x,z) {
-      if(street.canWalk(x,z))return true;
+      if(street.canWalk(x,z) || onApproachRoad(x,z))return true;
       if(z>=face+.14 && z<=face+curbWidth-.13 && x>=west.last-4.1 && x<=-60.2) return true;
+      if(z>=back-curbWidth && z<=back-(atBridgeRail(x)?.31:0) && x>=street.crossX-1.18 && x<=-60.2 &&
+        (x<=street.westEdge || x>=street.eastEdge))return true;
       const f=x>(east.waterX+west.waterX)*.5?east:west;
       const d=(x-f.waterX)*f.side,dz=z-stairsZ;
       if(d>=far+.02 && d<far+2.26 && dz>=-halfStair+.13 && z<=walkZ+.15) return true;
@@ -107,13 +111,15 @@
     }
     function canCross(ox,oz,x,z) {
       if(!street.art.canCross(ox,oz,x,z))return false;
-      if((oz-face)*(z-face)>0 || oz===z) return true;
-      const at=mix(ox,x,(face-oz)/(z-oz));
-      return at<west.last-.13 || at>east.last+.13;
+      return oz===z || [face,back].every(edge=>{
+        if((oz-edge)*(z-edge)>0)return true;
+        return !atBridgeRail(mix(ox,x,(edge-oz)/(z-oz)));
+      });
     }
     function region(x,z) {
       const alongRoad=street.region(x,z);
       if(alongRoad)return alongRoad;
+      if(onApproachRoad(x,z))return z>=street.walkStart?"science-crossing":"river";
       if(z<=94.5 || z>back+.10) return null;
       if(z>stairsZ-1.45 && x<channel(stairsZ)) return "jiuzhang-marker";
       if(z>=face+.01 || (z>stairsZ-1.5 && x>=east.last-.3)) return "jiuzhang-landing";
@@ -130,7 +136,9 @@
       const y=z+library.y,i=avenue.findIndex(p=>p[1]>=y);
       if(i<1) return -101.35;
       const a=avenue[i-1],b=avenue[i];
-      return mix(-101.35,mix(a[0],b[0],(y-a[1])/(b[1]-a[1]))-library.x,smooth(z,92,117));
+      const surveyed=mix(a[0],b[0],(y-a[1])/(b[1]-a[1]))-library.x;
+      const blend=z<northRoad.end?1-smooth(z,49,northRoad.end):smooth(z,northRoad.end,117);
+      return mix(-101.35,surveyed,blend);
     }
 
     function avenueX(z){
@@ -359,19 +367,19 @@
         geom.setAttribute("position",new T.Float32BufferAttribute(p,3));geom.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
         geom.computeVertexNormals();mesh(name,geom,mat);
       }
-      const avenueHalf=z=>mix(3.65,4.7,smooth(z,92,119));
       function avenueBand(name,material,offset1,offset2,lift) {
         const profile=z=>{
           const axis=avenueX(z),half=avenueHalf(z);
           const level=street.grade(z);
           return [offset1,offset2].map(o=>[axis+o*half,level+lift]);
         };
-        profile.width=2;crossSection(group,material,92,street.junction.sceneryEnd,.65,2.9,profile).name=name;
+        profile.width=2;crossSection(group,material,northRoad.end,street.junction.sceneryEnd,.65,2.9,profile).name=name;
       }
       avenueBand("大学路南段",m.asphalt,-1,1,0);
       street.build(group,m,crossSection,paving,samples);
     }
-    return {height,ground,canWalk,canCross,upperFloor,region,build,street,face,back,stairsZ,walkZ,east,west,top,near,far,run,count,avenueX};
+    return {height,ground,canWalk,canCross,upperFloor,region,build,street,face,back,stairsZ,walkZ,east,west,top,near,far,run,count,
+      avenueX,avenueHalf,northRoad,onApproachRoad};
   }
   window.CampusJiuzhang={bankLine,create,stops,southTip:sections.at(-1)[0]};
 })();

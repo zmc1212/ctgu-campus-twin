@@ -518,8 +518,11 @@ CHECK_JIUZHANG = """
       return turn || {surface:"九章桥阶顶与栏杆",x,levels:levels.size};
   }
   const cx=(b.east.waterX+b.west.waterX)*.5;
+  const south=b.back-.53;
   if(land.canWalk(cx,b.face-.40) || !land.canWalk(cx,b.walkZ) || land.canWalk(cx,b.face+2.3) ||
-     Math.abs(hit("九章桥北侧人行道",cx,b.walkZ)-land.walkHeight(cx,b.walkZ))>.006)
+     !land.canWalk(cx,south) || land.canWalk(cx,b.back-.09) || b.canCross(cx,south,cx,b.back+.13) ||
+     Math.abs(hit("九章桥北侧人行道",cx,b.walkZ)-land.walkHeight(cx,b.walkZ))>.006 ||
+     Math.abs(hit("九章桥南侧人行道",cx,south)-land.walkHeight(cx,south))>.006)
     return {surface:"九章桥人行道与过水孔"};
   const admin=item("行政楼"),west=item("理科楼"),stone=item("九章桥桥名石");
   if(!admin?.getObjectByName("行政楼西面挑檐") || !admin.getObjectByName("行政楼题名")?.material.map.image ||
@@ -533,7 +536,8 @@ CHECK_SCIENCE_STREET = """
   const {scene}=walkFrame,land=CampusWalkLandscape,b=land.jiuzhang,s=b.street;
   const ray=new THREE.Raycaster(), down=new THREE.Vector3(0,-1,0), item=name=>scene.getObjectByName(name);
   scene.updateMatrixWorld(true);
-  const decks=["九章桥北侧人行道","九章桥南侧人行道","九章桥车行道","大学路南段","大学路西侧人行道","理科楼前场铺装"];
+  const decks=["九章桥北侧人行道","九章桥南侧人行道","九章桥车行道","大学路南段","大学路西侧人行道","理科楼前场铺装",
+    "大学路东侧路边铺地","大学路东侧路口铺装"];
   const surfaces=[];scene.traverse(o=>{if(decks.includes(o.name))surfaces.push(o);});
   const soil=item("求索溪西岸地形");
   function floor(x,z) {
@@ -544,6 +548,10 @@ CHECK_SCIENCE_STREET = """
   }
   for(let x=b.west.last-.8;x>s.crossX;x-=.23) {const e=floor(x,b.walkZ);if(e)return e;}
   for(let z=b.walkZ;z<b.back+.05;z+=.23) {const e=floor(s.crossX,z);if(e)return e;}
+  for(const z of [112,118,126,130.7]) {const e=floor(s.pathX(z),z);if(e)return e;}
+  for(const z of [b.back-.54,b.back-.07,b.back+.07,158,191,193.4,197]) {
+    const e=floor(b.avenueX(z)+5.22,z);if(e)return e;
+  }
   for(let z=b.back+.025;z<188.6;z+=.41) {
     for(const d of [-.6,.59]) {const e=floor(s.pathX(z)+d,z);if(e)return e;}
     if(land.canWalk(b.avenueX(z)+1.0,z+.14))return {carriageway:z};
@@ -583,6 +591,7 @@ CHECK_MUSIC_JUNCTION = """
   for(const s of Object.values(CampusMusicJunction.stops))if(!land.canWalk(s.x,s.z))return {stop:s.place};
   const probes=[[-139.4,273.51],[-146.25,277.38],[-151.87,279.47]];
   for(let z=263;z<286.5;z+=.53)probes.push(j.world(-7.26,z));
+  for(const z of [288.5,300.8,312.5,336.2,348.4])for(const u of [-7.26,7.2])probes.push(j.world(u,z));
   for(let u=-7.7;u<7.7;u+=.16)probes.push(j.world(u,j.mainCross));
   for(let z=j.lip(j.sideCross,-1)-1.0;z<=j.lip(j.sideCross,1)+1.14;z+=.14)probes.push(j.world(j.sideCross,z));
   for(const s of [-1,1])for(let u=6.4;u<16.5;u+=.30)probes.push(j.world(u,j.lip(u,s)+s*.76));
@@ -591,7 +600,7 @@ CHECK_MUSIC_JUNCTION = """
     if(!land.canWalk(x,z) || !Number.isFinite(paving) || Math.abs(paving-floor)>.015 || earth>floor+.004)
       return {junctionProbe:[x,z],floor,paving,earth,canWalk:land.canWalk(x,z)};
   }
-  for(const [x,z] of [...j.pits.filter(p=>p[1]<287),j.world(0,273.7),j.world(13.1,j.centre(13.1)),j.world(15,285)])
+  for(const [x,z] of [...j.pits,j.world(0,273.7),j.world(0,325),j.world(13.1,j.centre(13.1)),j.world(15,285)])
     if(land.canWalk(x,z))return {junctionObstacle:[x,z]};
   for(let u=5.1;u<62;u+=1.5){
     const [x,z]=j.world(u,j.centre(u));
@@ -1757,26 +1766,32 @@ async (route) => {
   const buttons=Object.fromEntries([...document.querySelectorAll("[data-walk-move]")].map(b=>[b.dataset.walkMove,b]));
   const visited=new Set();
   const place=()=>document.getElementById("walk-place").textContent;
+  const inNorth=()=>!document.getElementById("gate-stations").hidden;
+  const position=()=>route==="creek-west-road" && inNorth()?north.connection.squarePos(p.x,p.z):[p.x,p.z];
   async function go(x,z){
     for(let i=0;i<80;i++){
       visited.add(place());
-      const a=p.x,b=p.z,dx=x-a,dz=z-b;
+      const [a,b]=position(),dx=x-a,dz=z-b;
       const forward=direction.x*dx+direction.z*dz,side=-direction.z*dx+direction.x*dz;
       if(Math.max(Math.abs(forward),Math.abs(side))<.28)return;
       const moves=[[Math.abs(forward),forward>0?"forward":"back"],[Math.abs(side),side>0?"right":"left"]];
+      let resumed=false;
       for(const [size,key] of moves.sort((a,b)=>b[0]-a[0])){
         if(size<.249)continue;
         buttons[key].click();
-        if(a!==p.x || b!==p.z)break;
+        const [u,v]=position();
+        if(Math.hypot(a-u,b-v)>.04)break;
+        if(await waitForWalkMap()){resumed=true;break;}
       }
-      if(a===p.x && b===p.z && await waitForWalkMap())continue;
-      if(a===p.x && b===p.z)throw Error(JSON.stringify({route,place:place(),from:[a,b],to:[x,z],plan:north.plan(a,b)}));
+      if(resumed)continue;
+      const [u,v]=position();
+      if(a===u && b===v)throw Error(JSON.stringify({route,place:place(),from:[a,b],to:[x,z],plan:north.plan(a,b)}));
     }
     throw Error(JSON.stringify({route,place:place(),from:p.toArray(),to:[x,z]}));
   }
   async function follow(points){
     for(const [x,z] of points){
-      const a=p.x,b=p.z,n=Math.max(1,Math.ceil(Math.hypot(x-a,z-b)/.68));
+      const [a,b]=position(),n=Math.max(1,Math.ceil(Math.hypot(x-a,z-b)/.68));
       for(let i=1;i<=n;i++)await go(THREE.MathUtils.lerp(a,x,i/n),THREE.MathUtils.lerp(b,z,i/n));
     }
   }
@@ -1785,7 +1800,30 @@ async (route) => {
     const ray=new THREE.Raycaster(new THREE.Vector3(p.x,50,p.z),new THREE.Vector3(0,-1,0));
     return ray.intersectObjects(group.children.filter(m=>pattern.test(m.name)))[0]?.point.y;
   }
-  if(route==="hydro"){
+  if(route==="creek-west-road"){
+    await follow([[-111,29],[-108,22],[-106,10],[-107,0],[-150,0]]);
+    await waitForFrame();
+    if(!inNorth() || !walkFrame.scene.getObjectByName("大学路广场西口"))throw Error("溪西大学路未接通广场西口");
+    await follow([[-106.6,0],[-107,23]]);
+    const b=CampusWalkLandscape.jiuzhang;
+    const road=[42,60,77,91,93,104,114].map(z=>[b.avenueX(z),z]);
+    await follow(road);
+    await follow([[b.street.pathX(116),116],[b.street.pathX(124),124]]);
+    if(inNorth() || place()!=="大学路 · 九章桥路口")throw Error("大学路南向未接通九章桥北侧人行道");
+    await follow([...road.slice().reverse(),[-107,23]]);
+    if(!inNorth())throw Error("从大学路南侧未走回溪西路段");
+  }else if(route==="music-south-pavements"){
+    const {junction:j}=CampusWalkLandscape.jiuzhang.street;
+    const trace=(offset,from,to)=>Array.from({length:to-from+1},(_,i)=>j.world(offset,from+i));
+    const west=[...trace(-7.26,282,354),...trace(-6.62,354,363)];
+    const east=[...trace(7.56,282,355),...trace(6.44,356,363)];
+    for(const points of [west,east]){
+      await follow(points);
+      if(place()!=="大学路 · 南段路口")throw Error("音乐厅南侧人行道未接到大学路南段 "+JSON.stringify(position()));
+      await follow(points.slice(0,-1).reverse());
+      if(points===west)await follow([j.world(-7.26,j.mainCross),j.world(7.56,j.mainCross)]);
+    }
+  }else if(route==="hydro"){
     const points=CAMPUS.roads.find(r=>r.id==="hydro-approach").points.map(([u,v])=>north.local(u,v));
     const path=CampusSouthApproach.makeCorridor(points,()=>0,.48);
     const beforeCourt=path.nearest(...north.local(668.4,361.13)).s;
@@ -2223,6 +2261,9 @@ def check(browser, url, mobile):
         select_tool_option(quality, "smooth")
         page.wait_for_function("walkFrame.camera.userData.smoothWalk===true")
         page.evaluate(WALK_POPULAR_ROUTE, "yunshen-seam")
+        if not mobile:
+            visit("river")
+            page.evaluate(WALK_POPULAR_ROUTE, "creek-west-road")
         visit("square")
         mismatch = page.evaluate(CHECK_STADIUM_FROM_PLAZA)
         assert mismatch is None, mismatch
@@ -2284,6 +2325,9 @@ def check(browser, url, mobile):
         assert yifu is None, yifu
         junction = page.evaluate(CHECK_MUSIC_JUNCTION)
         assert junction is None, junction
+        if not mobile:
+            visit("music-junction")
+            page.evaluate(WALK_POPULAR_ROUTE, "music-south-pavements")
         visit("bio-entry")
         bend = page.evaluate(CHECK_SOUTH_BANK)
         assert bend is None, bend

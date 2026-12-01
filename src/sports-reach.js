@@ -13,6 +13,8 @@
     const fieldBase=grade(local(field.x,field.y)[1]), westFence=748.1;
     const northWalk=window.CampusStadiumNorthWalk.create({field,base:fieldBase,local,grade});
     const plazaY=level+1.01,plazaZ=library.y;
+    const westRoad={start:712,end:760.5,z:plazaZ,half:2.32};
+    const westJoinSouth=38;
     const bankLine=shore.map(p=>plan(...p));
     const rows=[];
     for(let j=0;j<=272;j++) {
@@ -31,6 +33,13 @@
       const [px,py]=plan(x,z);return [px-library.x,py-library.y];
     }
     const fromSquare=(x,z)=>local(library.x+x,library.y+z);
+    // The two scenes overlap at the west bank and on University Road. Leave a small band
+    // between the switching thresholds so a short sideways step does not switch back.
+    function westHandoff(x,z,toPlaza) {
+      if(x>=-89 || z< -46 || z>westJoinSouth+.85)return false;
+      return toPlaza ? z>=westJoinSouth+.22 || (z>=-2.70 && x>=-96.04) :
+        z<=westJoinSouth-.22 && (z<=-3.15 || x<=-96.42);
+    }
     const bridgeDatum=plazaY+.085,abutment=library.x-96.1;
     const trackBounds=(px,py)=>Math.max(Math.abs(px-field.x)-(field.w/2+2.7),Math.abs(py-field.y)-(field.d/2+1.25));
     const stadiumEdge=(px,py)=>Math.min(trackBounds(px,py),stadiumStand.distance(px,py,field));
@@ -175,7 +184,13 @@
       if(northWalk.occupies(px,py))return false;
       if(py<=437.8) return true;
       if(gymFloor(px,py,.079)!==null)return true;
-      if(py>561.3 || px<745 || px>877 || obstructed(px,py)) return false;
+      if(obstructed(px,py))return false;
+      if(px>=westRoad.start+.12 && px<=westRoad.end && Math.abs(py-westRoad.z)<westRoad.half-.12)return true;
+      if(py>plazaZ+4.3) {
+        const z=py-plazaZ;
+        if(z>westJoinSouth+.85 || px<745 || px>library.x+plaza.westVerge(z)+.40)return false;
+      }
+      if(px<745 || px>877)return false;
       if(py>plazaZ-15 && px>library.x-103 && window.CampusWalkPlanting.blocks(px-library.x,py-plazaZ)) return false;
       if(py>541 && px>789.3 && Math.abs(py-plazaZ)>2.01) return px<807;
       return true;
@@ -417,7 +432,7 @@
         tree(...local(field.x+u,field.y+v),range(5.2,7.6),range(2.31,3.16),"broadleaf");
       }
     }
-    return {stops,paths,level:plazaY,bearing,fromSquare,squarePos,deck,bridgeClear,publicLand,ground,meshFloor,clear,floor,build,plant,region,
+    return {stops,paths,level:plazaY,bearing,fromSquare,squarePos,westRoad,westHandoff,deck,bridgeClear,publicLand,ground,meshFloor,clear,floor,build,plant,region,
       plazaStadium,plazaStadiumClearance,plazaStadiumGround};
   }
   window.CampusSportsReach={create};

@@ -17,6 +17,12 @@
     const grade=z=>lerp(roadLevel(axis)-margin,.038,smoothstep(Math.max(face-z,z-back),0,11.8));
     const walkY=z=>grade(z)+margin;
     const xRight=z=>avenueX(z)-curb;
+    const walkStart=111,eastWidth=1.44;
+    const walks=[[walkStart,face,face-6.1],[back,art.crossStart,art.crossStart],[art.crossEnd,junction.start,junction.start]];
+    const westPaving=(x,z)=>x>=avenueX(z)-outer && x<=xRight(z) && walks.some(([from,to])=>z>=from && z<=to);
+    // The Yifu forecourt builder also lays the east pavement across the side road.
+    const eastPaving=(x,z)=>x>=avenueX(z)+curb && x<=avenueX(z)+curb+eastWidth &&
+      ((z>=walkStart && z<=walks[0][2]) || (z>=back && z<=junction.start));
     function bedDistance(x,z,bed){
       // Capsule-shaped planting islands follow the two strips on the campus plan.
       return Math.hypot(x-bed.x,Math.max(0,Math.abs(z-bed.z)-(bed.b-bed.a)))-bed.a;
@@ -39,8 +45,7 @@
       if(z>=face && z<=back && x<eastEdge+1.09 && x>axis-12.4){
         return x>=westEdge && x<=eastEdge?grade(z):branchY(x,z);
       }
-      if(z>=face-1.06 && z<=190 && (z<=face || z>=back) &&
-         ((x>=avenueX(z)-outer && x<=xRight(z)) || apron(x,z)))return walkY(z);
+      if(westPaving(x,z) || eastPaving(x,z) || apron(x,z))return walkY(z);
       return null;
     }
     function canWalk(x,z){
@@ -48,8 +53,9 @@
       if(art.canWalk(x,z) || window.CampusScienceCourt.canWalk(x,z))return true;
       if(x<=west.last-.42 && x>=crossX-1.18 && Math.abs(z-walkZ)<.388) return true;
       if(z>=walkZ-.29 && z<=back+.32 && Math.abs(x-crossX)<.88) return true;
-      if(z<back || z>189.1) return false;
-      const d=avenueX(z)-x,sidewalk=d>curb+.26 && d<outer-.13;
+      if(eastPaving(x,z))return true;
+      if(z>189.1)return false;
+      const d=avenueX(z)-x,sidewalk=westPaving(x,z) && d>=curb+(z<face?0:.26) && d<outer-.13;
       if(!(sidewalk || (apron(x,z) && x> -127.13))) return false;
       if(treeRow.some(([tz])=>Math.abs(z-tz)<.74 && Math.abs(d-5.46)<.64)) return false;
       return !beds.some(b=>bedDistance(x,z,b)<.19);
@@ -100,12 +106,12 @@
         const profile=z=>[[left(z),h(z)],[right(z),h(z)]];profile.width=2;
         crossSection(group,mat,from,to,.42,2.1,profile).name=name;
       }
-      for(const [from,to] of [[111,face],[back,art.crossStart],[art.crossEnd,junction.start]]){
+      for(const [from,to,eastEnd] of walks){
         strip("大学路西侧人行道",foot,from,to,z=>avenueX(z)-outer,xRight,walkY);
         strip("临路花岗岩侧石",border,from,to,z=>xRight(z)-.14,xRight,z=>walkY(z)+.003);
         const profile=z=>[[xRight(z),walkY(z)],[xRight(z)+.035,grade(z)+.005]];profile.width=2;
         crossSection(group,lip,from,to,.5,1.25,profile).name="大学路西侧路缘立面";
-        strip("大学路东侧路边铺地",paving,from,from===111?face-6.1:to,z=>avenueX(z)+curb,z=>avenueX(z)+curb+1.44,walkY);
+        strip("大学路东侧路边铺地",paving,from,eastEnd,z=>avenueX(z)+curb,z=>avenueX(z)+curb+eastWidth,walkY);
       }
       strip("理科楼前场铺装",fore,145,189.7,()=>-128.96,z=>avenueX(z)-outer,walkY);
       strip("理科楼前场镶边",border,145,189.7,z=>avenueX(z)-outer-.18,z=>avenueX(z)-outer,z=>walkY(z)+.0015);
@@ -211,7 +217,7 @@
       }
       art.build(group,m,crossSection,samples);
     }
-    return {art,junction,axis,eastEdge,westEdge,crossX,pathX,grade,walkY,branchY,height,canWalk,region,build};
+    return {art,junction,axis,eastEdge,westEdge,crossX,pathX,grade,walkY,branchY,height,canWalk,region,build,walkStart};
   }
   window.CampusScienceAvenue={create,stops,beds,treeRow};
 })();

@@ -50,6 +50,7 @@
   const southWalk=window.CampusSouthWalk.create({groundAt:naturalGround,quayPath,upperPath});
   const eastQuay=window.CampusEastQuay.create({channel,halfWater,quayPath,upperPath,naturalGround});
   const jiuzhang=window.CampusJiuzhang.create({channel,halfWater,quayPath,upperPath,naturalGround});
+  const {avenueX,avenueHalf,northRoad,onApproachRoad}=jiuzhang;
   const xinyuan=window.CampusXinyuanWalk.create(jiuzhang);
   const bio=window.CampusBioForecourt.create(jiuzhang.street.junction);
   const southApproach=window.CampusSouthApproach.create(bio);
@@ -61,8 +62,12 @@
     if(city!==null)return city;
     const base=T.MathUtils.lerp(naturalGround(x,z),0,smooth(z,southTip-.10,southTip+2.8));
     const natural=southBank.ground(x,z,base,lowWater);
-    const ground=z>94.5?southApproach.ground(x,z,bio.ground(x,z,jiuzhang.ground(x,z,natural))):
+    let ground=z>94.5?southApproach.ground(x,z,bio.ground(x,z,jiuzhang.ground(x,z,natural))):
       eastQuay.bankHeight(x,z,southWalk.bankHeight(x,z,natural));
+    if(x< -84 && z>=northRoad.start && z<=jiuzhang.street.junction.sceneryEnd) {
+      const shoulder=Math.abs(x-avenueX(z))-avenueHalf(z);
+      ground=T.MathUtils.lerp(Math.min(ground,jiuzhang.street.grade(z)-.066),ground,smooth(shoulder,.06,.81));
+    }
     return xinyuan.lowerGround(x,z,plaza.cutGround(x,z,shuttle.cut(x,z,humanities.cut(x,z,ground))));
   }
 
@@ -76,7 +81,9 @@
       !window.CampusWalkPlanting.blocks(x,z);
     const southLane=(z>28.55 && z<46.45 && x<=-8.1) || (z>34.0 && z<38.85 && x<30.2);
     const onSouthernBank=z<=eastQuay.end && x>=channel(z)+halfWater(z)+.48 && x<=upperPath(z)+3.8;
-    if (x < -101 || (x > -14.7 && !southLane) || z < -46 || (z>78 && !onSouthernBank)) return false;
+    const westLimit=T.MathUtils.lerp(-122,-101,smooth(z,46,78));
+    if (z < -46 || (x > -14.7 && !southLane) ||
+        (!onApproachRoad(x,z) && (x<westLimit || (z>78 && !onSouthernBank)))) return false;
     if(eastQuay.blocks(x,z)) return false;
     const bank = Math.abs(x - channel(z)) - halfWater(z);
     const alongDeck = Math.abs(x - channel(0)) < bridgeHalf + .16;
@@ -313,9 +320,16 @@
     rectangle(scene,materials.stone,gable+.95,gable+northWing.w+1.05,firstZ-2.02,firstZ-1.59,.044,2.35);
     box(scene,materials.riverCap,gable+21.5,.099,lastZ+1.7,43,.12,.19);
     rectangle(landmarks, materials.bridgeDeck, -97.8,channel(0)-bridgeHalf+.001,-2.05,2.05,.085,2.35);
-    rectangle(scene, materials.asphalt, -105, -97.7, -114, 92, 0.038, 2.9);
-    for (const x of [-104.1, -98.75]) rectangle(scene, materials.marking, x, x + 0.036, -114, 92, 0.045);
-    for (let z = -110; z + 2.7 <= 92; z += 5.5) rectangle(scene, materials.marking, -101.4, -101.35, z, z + 2.7, 0.044);
+    function avenueStrip(name,material,start,end,left,right,lift) {
+      const profile=z=>[left,right].map(offset=>[avenueX(z)+offset*avenueHalf(z),jiuzhang.street.grade(z)+lift]);
+      profile.width=2;
+      crossSection(scene,material,start,end,1.0,2.9,profile).name=name;
+    }
+    avenueStrip("大学路求索溪西段",materials.asphalt,northRoad.start,northRoad.end,-1,1,0);
+    for (const offset of [-.75,.71])
+      avenueStrip("大学路路缘标线",materials.marking,northRoad.start,northRoad.end,offset,offset+.01,.007);
+    for (let z=northRoad.start+4;z+2.7<=northRoad.end;z+=5.5)
+      avenueStrip("大学路中心虚线",materials.marking,z,z+2.7,-.014,0,.006);
     for (const [x, z] of [[-72.5,-22.2],[-73.8,21.6]]) {
       const y = groundAt(x,z);
       for (const offset of [-.63,.63]) box(scene, materials.curbstone, x, y+.10, z+offset, .32,.20,.16);

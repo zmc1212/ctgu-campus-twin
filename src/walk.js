@@ -399,6 +399,7 @@
       if(!atGate){
         grounds.prepareAhead(x,z,dx/length,dz/length);
         streamCampus();
+        if(!gateVisit?.approachReady && connection.westHandoff(x+dx*9/length,z+dz*9/length,false))loadNorthApproach(false);
         return;
       }
       const aheadZ=z+dz*9/length;
@@ -505,19 +506,24 @@
         nextLibraryFloor=floor;
         return true;
       };
-      let nextX=x,nextZ=z;
-      if (valid(x + dx, z + dz)) { nextX+=dx;nextZ+=dz; }
-      else if (valid(x + dx, z)) nextX+=dx;
-      else if (valid(x, z + dz)) nextZ+=dz;
+      const squarePosition=(a,b)=>atGate && connection?connection.squarePos(a,b):[a,b];
+      const [,oldV]=squarePosition(x,z);
+      let nextX=x,nextZ=z,u=x,v=z,enterPlaza=false,leavePlaza=false;
+      function tryStep(a,b) {
+        if(!valid(a,b))return false;
+        const [squareX,squareZ]=squarePosition(a,b);
+        const eastBank=squareX> -83 && squareX< -60;
+        const toPlaza=atGate && connection && (
+          connection.westHandoff(squareX,squareZ,true) || (eastBank && oldV< -2.7 && squareZ>=-2.7)) &&
+          landscape.canWalk(squareX,squareZ);
+        const toNorth=!atGate && (connection.westHandoff(squareX,squareZ,false) ||
+          (eastBank && oldV> -3.15 && squareZ<=-3.15));
+        if(toNorth && gateVisit?.approachReady && !gateVisit.canWalk(...connection.fromSquare(squareX,squareZ)))return false;
+        nextX=a; nextZ=b; u=squareX; v=squareZ; enterPlaza=toPlaza; leavePlaza=toNorth;
+        return true;
+      }
+      if(!tryStep(x+dx,z+dz) && !tryStep(x+dx,z))tryStep(x,z+dz);
       if(nextX===x && nextZ===z) return false;
-      const [oldU,oldV]=atGate && connection?connection.squarePos(x,z):[x,z];
-      const [u,v]=atGate && connection?connection.squarePos(nextX,nextZ):[nextX,nextZ];
-      const onBridge=Math.abs(v)<1.81;
-      const onEastBank=landscape && u> -83 && u< -60 && landscape.canWalk(u,v);
-      const enterPlaza=atGate && connection && ((onBridge && oldU< -96.04 && u>=-96.04) ||
-        (onEastBank && oldV< -2.7 && v>=-2.7));
-      const leavePlaza=!atGate && ((onBridge && oldU> -96.42 && u<=-96.42) ||
-        (onEastBank && oldV> -3.15 && v<=-3.15));
       if(enterPlaza && (!plazaBackdropReady || !grounds?.readyAt(u,v))) {
         loadPlazaBackdrop(u,v,true);
         return false;
@@ -538,17 +544,16 @@
       }
       if(enterPlaza || leavePlaza) {
         const destination=enterPlaza?[u,v]:connection.fromSquare(u,v);
-        if(enterPlaza || gateVisit.canWalk(...destination)) {
-          p.set(destination[0],p.y+(enterPlaza?-connection.level:connection.level),destination[1]);
-          yaw+=enterPlaza?-connection.bearing:connection.bearing;
-          plazaSeason(true);
-          atGate=leavePlaza;photoPose=false;photoEyeLift=0;libraryFloor="ground";
-          focusStop=atGate?"square-bridge":"river";
-          updateLens();orient();readPlace(focusStop);
-          beginView();
-          renderer.shadowMap.needsUpdate=true;dirty=true;
-          return true;
-        }
+        p.set(destination[0],p.y+(enterPlaza?-connection.level:connection.level),destination[1]);
+        yaw+=enterPlaza?-connection.bearing:connection.bearing;
+        if(leavePlaza && !plazaBackdropReady)attachPlazaBackdrop();
+        else plazaSeason(true);
+        atGate=leavePlaza;photoPose=false;photoEyeLift=0;libraryFloor="ground";
+        focusStop=atGate?"square-bridge":"river";
+        updateLens();orient();readPlace(focusStop);
+        beginView();
+        renderer.shadowMap.needsUpdate=true;dirty=true;
+        return true;
       }
       prepareAhead(p.x,p.z,p.x-x,p.z-z);
       if(atGate) {
