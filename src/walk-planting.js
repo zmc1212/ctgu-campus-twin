@@ -619,7 +619,8 @@
       const r=range(1.5,4.65), y=groundAt(x,z)+r*.95, spin=randomAngle();
       const shade=range(.48,.85);
       const trail=!west && env.humanities?.trail.nearest(x,z);
-      const clear=(!trail || trail.error>(r+2.55)**2) && env.shuttle.height(x,z)==null;
+      const clear=(!trail || trail.error>(r+2.55)**2) && env.shuttle.height(x,z)==null &&
+        (!west || env.plazaStadiumClearance(x,z)>r);
       for (let j=0;j<3;j++) {
         const height=r*range(2.0,2.6);
         if(clear)card("grove",x,y,z,r*2.12,height,spin+j*Math.PI/3,-.11,0,shade);

@@ -1350,6 +1350,31 @@ CHECK_SPORTS = """
 }
 """
 
+CHECK_STADIUM_FROM_PLAZA = """
+() => {
+  const {scene} = walkFrame;
+  const runway = scene.getObjectByName("中心体育场跑道");
+  const pitch = scene.getObjectByName("中心体育场草坪");
+  const terrain = scene.getObjectByName("求索溪西岸地形");
+  if (!runway || !pitch || !terrain || !scene.getObjectByName("中心体育场透空网围栏") ||
+      scene.getObjectByName("中心体育场看台")?.children.filter(part => part.name === "中心体育场白色膜棚").length !== 4)
+    return "求索广场场景缺少中心体育场构件";
+  const field = CAMPUS.fields.find(item => item.name === "中心体育场");
+  const library = CAMPUS.buildings.find(item => item.id === "library");
+  scene.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster();
+  for (const [surface, planY] of [[pitch, field.y], [runway, field.y + field.d / 2 - 1.5]]) {
+    ray.set(new THREE.Vector3(field.x - library.x, 8, planY - library.y), new THREE.Vector3(0, -1, 0));
+    const floor = ray.intersectObject(surface)[0]?.point.y;
+    const soil = ray.intersectObject(terrain, true)[0]?.point.y;
+    if (!Number.isFinite(floor) || !Number.isFinite(soil) || floor - soil < .02 || floor - soil > .24)
+      return {surface: surface.name, planY, floor, soil};
+  }
+  window.plazaStadiumTrack = runway;
+  return null;
+}
+"""
+
 # Use the real movement buttons for each step. The bridge centreline comes
 # from the deck the viewer sees, including its bends and the far abutment.
 WALK_THROUGH_GATE = """
@@ -2199,6 +2224,8 @@ def check(browser, url, mobile):
         page.wait_for_function("walkFrame.camera.userData.smoothWalk===true")
         page.evaluate(WALK_POPULAR_ROUTE, "yunshen-seam")
         visit("square")
+        mismatch = page.evaluate(CHECK_STADIUM_FROM_PLAZA)
+        assert mismatch is None, mismatch
         mismatch = page.evaluate(CHECK_SURFACES)
         assert mismatch is None, mismatch
         plaza = page.evaluate(CHECK_PLAZA)
@@ -2322,6 +2349,11 @@ def check(browser, url, mobile):
         mismatch = page.evaluate(CHECK_GATE_EXTERIOR)
         assert mismatch is None, mismatch
         visit("square-bridge")
+        assert page.evaluate("""() => {
+            const track = walkFrame.scene.getObjectByName('中心体育场跑道');
+            return track !== plazaStadiumTrack && track.geometry === plazaStadiumTrack.geometry &&
+                track.material === plazaStadiumTrack.material;
+        }"""), "中心体育场应在跨桥前后复用同一套跑道资源"
         mismatch = page.evaluate(CHECK_NORTH_APPROACH)
         assert mismatch is None, mismatch
         page.evaluate(CHECK_YUNLIN_ROADS)

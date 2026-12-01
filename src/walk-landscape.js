@@ -219,6 +219,7 @@
   }
 
   function* buildTerrain(scene, materials, from, to, band, terrainLod) {
+    const {plazaStadiumGround}=window.CampusNorthApproach.connection;
     const sections=Math.ceil((to-from)/.49),detailed=Boolean(band);
     const first=band?.first??0,last=band?.last??sections;
     const minRow=Math.max(0,first-1),maxRow=Math.min(sections,last+1);
@@ -234,7 +235,8 @@
         const lit=smooth(Math.abs(z),2.7,9);
         for(const x of bankColumns(z,east,detailed)){
           const d=Math.abs(x-centre)-half;
-          positions[i*3]=x;positions[i*3+1]=groundAt(x,z);positions[i*3+2]=z;
+          const height=groundAt(x,z);
+          positions[i*3]=x;positions[i*3+1]=east?height:plazaStadiumGround(x,z,height);positions[i*3+2]=z;
           uv[i*2]=x/2.9;uv[i*2+1]=z/2.9;
           cover[i++]=east?smooth(d,toe-.55,toe+.9)*(1-smooth(d,7.4,12.8))*lit:.20*(1-smooth(d,1.6,5.8));
         }
@@ -910,7 +912,8 @@
     const landmarks=new T.Group();
     landmarks.name="求索广场轴线与拱桥";
     yield;
-    const cover = yield* window.CampusWalkPlanting.buildInFrames(scene,materials,{ groundAt, channel, halfWater, quayOffset, beam, texture, makeRandom, landmarks, southWalk, eastQuay, jiuzhang, bio, humanities, shuttle });
+    const {plazaStadiumClearance}=window.CampusNorthApproach.connection;
+    const cover = yield* window.CampusWalkPlanting.buildInFrames(scene,materials,{ groundAt, channel, halfWater, quayOffset, beam, texture, makeRandom, landmarks, southWalk, eastQuay, jiuzhang, bio, humanities, shuttle, plazaStadiumClearance });
     for (const [key,amount] of [["grass",1],["brick",.52],["quayPavers",.38],["quayLip",.22],["stone",.17],["courtPavement",.14],["bridgeDeck",.20],["asphalt",.12],["riverCap",.5]]) {
       const material = materials[key], previous = material.onBeforeCompile;
       material.onBeforeCompile = s => {
@@ -948,7 +951,7 @@
       const first=i*rowsPerBand,last=Math.min(first+rowsPerBand,rows);
       return {name:"lowerTerrain"+i,first,last,centre:T.MathUtils.lerp(terrainStart,terrainEnd,(first+last)*.5/rows)};
     });
-    const areaLabels={upperTerrain:"溪岸地形",plaza:"求索广场与图书馆",avenue:"大学路沿线",context:"周边建筑",
+    const areaLabels={upperTerrain:"溪岸地形",plaza:"求索广场与图书馆",stadium:"中心体育场",avenue:"大学路沿线",context:"周边建筑",
       lowerCreek:"求索溪南段",humanities:"文科楼群与云深路",bio:"生材楼前场",bioInterior:"校史馆",
       south:"校园南段",city:"大学路与西陵二路",xinyuan:"欣苑公寓与院路"};
     const areas={
@@ -970,6 +973,7 @@
         buildPlazaPalms(landmarks,materials);
         window.CampusWalkNeighbors.build(group,groundAt);
       },
+      *stadium(group){group.add(window.CampusNorthApproach.plazaStadium(maps));},
       *avenue(group){
         jiuzhang.build(group,materials,crossSection);
         yield;
@@ -1039,6 +1043,7 @@
         z<terrainStart+9 && "upperTerrain",
         ...(z>terrainStart-9 && z<375?bands.filter(b=>Math.abs(z-b.centre)<19).map(b=>b.name):[]),
         atPlaza && "plaza",
+        x< -58 && z<58 && "stadium",
         atAvenue && "avenue",
         (atPlaza || atAvenue) && "context",
         nearXinyuan && "xinyuan",

@@ -33,6 +33,21 @@
     const fromSquare=(x,z)=>local(library.x+x,library.y+z);
     const bridgeDatum=plazaY+.085,abutment=library.x-96.1;
     const trackBounds=(px,py)=>Math.max(Math.abs(px-field.x)-(field.w/2+2.7),Math.abs(py-field.y)-(field.d/2+1.25));
+    const stadiumEdge=(px,py)=>Math.min(trackBounds(px,py),stadiumStand.distance(px,py,field));
+    function plazaStadiumClearance(x,z) {
+      const px=x+library.x,py=z+plazaZ;
+      // Open strip south of the oval in the 2025-03-26 imagery. Keep the roadside tree belt to its east.
+      const southVerge=Math.max(field.x-30-px,px-(westFence-2),field.y+field.d/2-py,py-(plazaZ-3));
+      return Math.min(stadiumEdge(px,py),southVerge);
+    }
+    function stadiumGround(px,py,height,edge) {
+      return northWalk.terrain(px,py,lerp(fieldBase-.13,height,smoothstep(edge,0,3.5)));
+    }
+    function plazaStadiumGround(x,z,height) {
+      const px=x+library.x,py=z+plazaZ,edge=stadiumEdge(px,py);
+      if(edge>=3.5) return height;
+      return stadiumGround(px,py,height+plazaY,edge)-plazaY;
+    }
     function padAt(px,py,margin=0) {
       for(const s of locations) {
         const {b,front}=s;
@@ -60,8 +75,8 @@
       if(z> -136) return y;
       const [px,py]=plan(x,z);
       if(py<429 || py>594) return y;
-      const fieldEdge=Math.min(trackBounds(px,py),stadiumStand.distance(px,py,field));
-      if(fieldEdge<3.5)return northWalk.terrain(px,py,lerp(fieldBase-.13,y,smoothstep(fieldEdge,0,3.5)));
+      const fieldEdge=stadiumEdge(px,py);
+      if(fieldEdge<3.5)return stadiumGround(px,py,y,fieldEdge);
       const pad=padAt(px,py,3.4);
       if(pad) return lerp(pad.s.y-.11,y,smoothstep(pad.dist,0,3.4));
       if(py>=434 && py<563 && px>759 && px<821) {
@@ -203,6 +218,117 @@
       if(Math.abs(px-eastTrack(py))<2.62) return "sports-quay";
       return py<476.7?"training-bank":"gym-front";
     }
+    let stadiumTemplate;
+    function stadiumView(maps, helpers) {
+      if (!stadiumTemplate) {
+        const group = new T.Group();
+        group.name = "中心体育场";
+        buildStadium(group, maps, helpers);
+        stadiumTemplate = group;
+      }
+      // Both walking scenes share the same geometry and materials. Their groups have different origins.
+      return stadiumTemplate.clone(true);
+    }
+    function plazaStadium(maps, helpers) {
+      const group = stadiumView(maps, helpers);
+      const [x, z] = squarePos(0, 0);
+      group.position.set(x, -plazaY, z);
+      group.rotation.y = bearing;
+      return group;
+    }
+    function buildStadium(group, maps, {ribbon, strips, surface}) {
+      const size=128, pixels=new Uint8Array(size*size*4);
+      for(let i=0;i<size*size;i++) {
+        const speckle=216+(Math.imul(i^(i>>>5),0x9e3779b1)>>>26)%34;
+        pixels.set([speckle,speckle,speckle,255],i*4);
+      }
+      const rubber=new T.DataTexture(pixels,size,size);
+      rubber.encoding=T.sRGBEncoding;rubber.wrapS=rubber.wrapT=T.RepeatWrapping;
+      rubber.repeat.set(2,2);rubber.anisotropy=6;rubber.generateMipmaps=true;
+      rubber.magFilter=T.LinearFilter;rubber.minFilter=T.LinearMipmapLinearFilter;rubber.needsUpdate=true;
+      const mark=new T.MeshStandardMaterial({color:0xdcd6bc,roughness:.93,side:T.DoubleSide});
+      const red=new T.MeshStandardMaterial({color:0x8c4a3e,map:rubber,roughness:.99,side:T.DoubleSide});
+      const apron=new T.MeshStandardMaterial({color:0x43755e,map:rubber,roughness:.97,side:T.DoubleSide});
+      const pitch=new T.MeshStandardMaterial({color:0x65705b,map:maps.lawn,roughness:.99,side:T.DoubleSide,vertexColors:true});
+      const strip=(px,py,h)=>{const [x,z]=local(px,py);return [x,fieldBase+h,z];};
+      const radius=field.w/2, straight=field.d/2-radius;
+      const loop=r=>{
+        const path=[];
+        for(const end of [-1,1]) for(let i=0;i<=64;i++){
+          const a=(i/64+(end===1?1:0))*Math.PI;
+          path.push([field.x-r*Math.cos(a),field.y+end*straight-r*Math.sin(a)]);
+        }
+        return [...path,path[0]];
+      };
+      const outer=loop(radius),inner=loop(radius-4.92),runoff=loop(radius+1.67);
+      ribbon(group,"中心体育场绿色缓冲带",apron,runoff.map((p,i)=>[strip(...p,.02),strip(...outer[i],.02)]),1.51);
+      ribbon(group,"中心体育场跑道",red,outer.map((p,i)=>[strip(...p,.024),strip(...inner[i],.024)]),1.51);
+      const laneMarks=[];
+      for(let i=0;i<=8;i++) {
+        const row=loop(radius-i*.615),inside=loop(radius-i*.615-.044);
+        laneMarks.push(row.map((p,j)=>[strip(...p,.039),strip(...inside[j],.039)]));
+      }
+      strips(group,"中心体育场跑道分道线",mark,laneMarks);
+      const shape=new T.Shape(inner.slice(0,-1).map(p=>{const [x,z]=local(...p);return new T.Vector2(x,-z);}));
+      const lawn=new T.ShapeGeometry(shape);lawn.rotateX(-Math.PI/2);lawn.translate(0,fieldBase+.026,0);
+      const pos=lawn.attributes.position,uv=lawn.attributes.uv,colors=[];
+      for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getZ(i);uv.setXY(i,x/1.64,z/1.64);colors.push(.91,.95,.91);}
+      lawn.setAttribute("color",new T.Float32BufferAttribute(colors,3));surface(group,"中心体育场草坪",lawn,pitch);
+      for(const r of [-13.7,13.7]) ribbon(group,"草场边线",mark,[field.y-28,field.y+28].map(py=>[strip(field.x+r,py,.041),strip(field.x+r+.055,py,.041)]));
+      for(const r of [-28,0,28]) ribbon(group,"草场端线",mark,[-13.7,13.7].map(u=>[strip(field.x+u,field.y+r,.041),strip(field.x+u,field.y+r+.055,.041)]));
+      const centerCircle=[];
+      for(let j=0;j<=80;j++){
+        const a=j*Math.PI/40;
+        centerCircle.push([4.91,4.96].map(r=>strip(field.x+r*Math.cos(a),field.y+r*Math.sin(a),.043)));
+      }
+      ribbon(group,"足球场中圈",mark,centerCircle);
+      for(const side of [-1,1]) {
+        const end=field.y+side*28;
+        const half=1.97,goalY=1.31,bars=[];
+        for(const x of [field.x-half,field.x+half]) {
+          const foot=strip(x,end,.04),cross=strip(x,end,goalY+.04),rear=strip(x,end+side*1.04,.04);
+          bars.push([foot,cross],[cross,rear],[rear,foot]);
+        }
+        bars.push([strip(field.x-half,end,goalY+.04),strip(field.x+half,end,goalY+.04)]);
+        const goal=new T.InstancedMesh(new T.CylinderGeometry(.032,.032,1,9),mark,bars.length),pose=new T.Object3D();
+        bars.forEach(([a,b],i)=>{
+          const d=new T.Vector3(...b).sub(new T.Vector3(...a));
+          pose.position.set(...a).addScaledVector(d,.5);pose.scale.set(1,d.length(),1);
+          pose.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());pose.updateMatrix();goal.setMatrixAt(i,pose.matrix);
+        });
+        goal.name="足球门架";goal.castShadow=true;group.add(goal);
+        for(const [w,depth] of [[10.83,8.87],[4.92,2.96]]) {
+          const y=end-side*depth;
+          for(const u of [-w,w]) ribbon(group,"禁区侧线",mark,[end,y].map(py=>[u,u+.05].map(v=>strip(field.x+v,py,.041))));
+          ribbon(group,"禁区前沿",mark,[-w,w].map(v=>[y,y+.05].map(py=>strip(field.x+v,py,.041))));
+        }
+      }
+      // Fine welded wire and blue posts, visible through the roadside planting in the field photograph.
+      const fabric=document.createElement("canvas");fabric.width=256;fabric.height=256;
+      const g=fabric.getContext("2d");g.strokeStyle="#899c90";g.lineWidth=1.3;
+      for(let i=0;i<256;i+=32){g.beginPath();g.moveTo(i+.5,0);g.lineTo(i+.5,256);g.stroke();}
+      for(let j=0;j<256;j+=64){g.beginPath();g.moveTo(0,j+.5);g.lineTo(256,j+.5);g.stroke();}
+      const map=new T.CanvasTexture(fabric);map.encoding=T.sRGBEncoding;map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;
+      const meshMat=new T.MeshLambertMaterial({map,transparent:true,depthWrite:false,side:T.DoubleSide,opacity:.66});
+      const wire=[],posts=[],groundEnds=[field.y-field.d/2-1.5,field.y+field.d/2+1.5];
+      for(let j=0;j<=36;j++) {
+        const py=lerp(...groundEnds,j/36),[x,z]=local(westFence,py);
+        wire.push([[x,fieldBase+.07,z],[x,fieldBase+1.84,z]]);
+        posts.push([x,fieldBase+.94,z]);
+      }
+      const fence=ribbon(group,"中心体育场透空网围栏",meshMat,wire,.81);
+      const fenceUV=fence.geometry.attributes.uv;
+      for(let j=0;j<wire.length;j++)for(const k of [0,1]) fenceUV.setXY(2*j+k,j/36*(groundEnds[1]-groundEnds[0])/.77,k*1.77/.64);
+      const upright=new T.InstancedMesh(new T.CylinderGeometry(.039,.049,1.91,8),new T.MeshStandardMaterial({color:0x315e7a,metalness:.38,roughness:.52}),posts.length);
+      posts.forEach((p,i)=>upright.setMatrixAt(i,new T.Matrix4().makeTranslation(...p)));
+      upright.name="田径场蓝色栏柱";upright.castShadow=true;group.add(upright);
+
+      const stand=stadiumStand.build(),[fx,fz]=local(field.x,field.y);
+      stand.position.set(fx,fieldBase,fz);
+      stand.rotation.y=-bearing;
+      group.add(stand);
+    }
+
     function build(scene,maps,{ribbon,strips,surface,terrain}) {
       const campus=new T.Group(),[lx,lz]=local(library.x,library.y);
       campus.position.set(lx,0,lz);campus.rotation.y=-bearing;scene.add(campus);
@@ -241,96 +367,7 @@
         ribbon(scene,side<0?"体育段西岸石驳":"体育段东岸石驳",facing,wall,1.48);
         ribbon(scene,"体育段溪岸石压顶",coping,caps,.84);
       }
-      const size=128, pixels=new Uint8Array(size*size*4);
-      for(let i=0;i<size*size;i++) {
-        const speckle=216+(Math.imul(i^(i>>>5),0x9e3779b1)>>>26)%34;
-        pixels.set([speckle,speckle,speckle,255],i*4);
-      }
-      const rubber=new T.DataTexture(pixels,size,size);
-      rubber.encoding=T.sRGBEncoding;rubber.wrapS=rubber.wrapT=T.RepeatWrapping;
-      rubber.repeat.set(2,2);rubber.anisotropy=6;rubber.generateMipmaps=true;
-      rubber.magFilter=T.LinearFilter;rubber.minFilter=T.LinearMipmapLinearFilter;rubber.needsUpdate=true;
-      const mark=new T.MeshStandardMaterial({color:0xdcd6bc,roughness:.93,side:T.DoubleSide});
-      const red=new T.MeshStandardMaterial({color:0x8c4a3e,map:rubber,roughness:.99,side:T.DoubleSide});
-      const apron=new T.MeshStandardMaterial({color:0x43755e,map:rubber,roughness:.97,side:T.DoubleSide});
-      const pitch=new T.MeshStandardMaterial({color:0x65705b,map:maps.lawn,roughness:.99,side:T.DoubleSide,vertexColors:true});
-      const strip=(px,py,h)=>{const [x,z]=local(px,py);return [x,fieldBase+h,z];};
-      const radius=field.w/2, straight=field.d/2-radius;
-      const loop=r=>{
-        const path=[];
-        for(const end of [-1,1]) for(let i=0;i<=64;i++){
-          const a=(i/64+(end===1?1:0))*Math.PI;
-          path.push([field.x-r*Math.cos(a),field.y+end*straight-r*Math.sin(a)]);
-        }
-        return [...path,path[0]];
-      };
-      const outer=loop(radius),inner=loop(radius-4.92),runoff=loop(radius+1.67);
-      ribbon(scene,"中心体育场绿色缓冲带",apron,runoff.map((p,i)=>[strip(...p,.02),strip(...outer[i],.02)]),1.51);
-      ribbon(scene,"中心体育场跑道",red,outer.map((p,i)=>[strip(...p,.024),strip(...inner[i],.024)]),1.51);
-      const laneMarks=[];
-      for(let i=0;i<=8;i++) {
-        const row=loop(radius-i*.615),inside=loop(radius-i*.615-.044);
-        laneMarks.push(row.map((p,j)=>[strip(...p,.039),strip(...inside[j],.039)]));
-      }
-      strips(scene,"中心体育场跑道分道线",mark,laneMarks);
-      const shape=new T.Shape(inner.slice(0,-1).map(p=>{const [x,z]=local(...p);return new T.Vector2(x,-z);}));
-      const lawn=new T.ShapeGeometry(shape);lawn.rotateX(-Math.PI/2);lawn.translate(0,fieldBase+.026,0);
-      const pos=lawn.attributes.position,uv=lawn.attributes.uv,colors=[];
-      for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getZ(i);uv.setXY(i,x/1.64,z/1.64);colors.push(.91,.95,.91);}
-      lawn.setAttribute("color",new T.Float32BufferAttribute(colors,3));surface(scene,"中心体育场草坪",lawn,pitch);
-      for(const r of [-13.7,13.7]) ribbon(scene,"草场边线",mark,[field.y-28,field.y+28].map(py=>[strip(field.x+r,py,.041),strip(field.x+r+.055,py,.041)]));
-      for(const r of [-28,0,28]) ribbon(scene,"草场端线",mark,[-13.7,13.7].map(u=>[strip(field.x+u,field.y+r,.041),strip(field.x+u,field.y+r+.055,.041)]));
-      const centerCircle=[];
-      for(let j=0;j<=80;j++){
-        const a=j*Math.PI/40;
-        centerCircle.push([4.91,4.96].map(r=>strip(field.x+r*Math.cos(a),field.y+r*Math.sin(a),.043)));
-      }
-      ribbon(scene,"足球场中圈",mark,centerCircle);
-      for(const side of [-1,1]) {
-        const end=field.y+side*28;
-        const half=1.97,goalY=1.31,bars=[];
-        for(const x of [field.x-half,field.x+half]) {
-          const foot=strip(x,end,.04),cross=strip(x,end,goalY+.04),rear=strip(x,end+side*1.04,.04);
-          bars.push([foot,cross],[cross,rear],[rear,foot]);
-        }
-        bars.push([strip(field.x-half,end,goalY+.04),strip(field.x+half,end,goalY+.04)]);
-        const goal=new T.InstancedMesh(new T.CylinderGeometry(.032,.032,1,9),mark,bars.length),pose=new T.Object3D();
-        bars.forEach(([a,b],i)=>{
-          const d=new T.Vector3(...b).sub(new T.Vector3(...a));
-          pose.position.set(...a).addScaledVector(d,.5);pose.scale.set(1,d.length(),1);
-          pose.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());pose.updateMatrix();goal.setMatrixAt(i,pose.matrix);
-        });
-        goal.name="足球门架";goal.castShadow=true;scene.add(goal);
-        for(const [w,depth] of [[10.83,8.87],[4.92,2.96]]) {
-          const y=end-side*depth;
-          for(const u of [-w,w]) ribbon(scene,"禁区侧线",mark,[end,y].map(py=>[u,u+.05].map(v=>strip(field.x+v,py,.041))));
-          ribbon(scene,"禁区前沿",mark,[-w,w].map(v=>[y,y+.05].map(py=>strip(field.x+v,py,.041))));
-        }
-      }
-      // Fine welded wire and blue posts, visible through the roadside planting in the field photograph.
-      const fabric=document.createElement("canvas");fabric.width=256;fabric.height=256;
-      const g=fabric.getContext("2d");g.strokeStyle="#899c90";g.lineWidth=1.3;
-      for(let i=0;i<256;i+=32){g.beginPath();g.moveTo(i+.5,0);g.lineTo(i+.5,256);g.stroke();}
-      for(let j=0;j<256;j+=64){g.beginPath();g.moveTo(0,j+.5);g.lineTo(256,j+.5);g.stroke();}
-      const map=new T.CanvasTexture(fabric);map.encoding=T.sRGBEncoding;map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;
-      const meshMat=new T.MeshLambertMaterial({map,transparent:true,depthWrite:false,side:T.DoubleSide,opacity:.66});
-      const wire=[],posts=[],groundEnds=[field.y-field.d/2-1.5,field.y+field.d/2+1.5];
-      for(let j=0;j<=36;j++) {
-        const py=lerp(...groundEnds,j/36),[x,z]=local(westFence,py);
-        wire.push([[x,fieldBase+.07,z],[x,fieldBase+1.84,z]]);
-        posts.push([x,fieldBase+.94,z]);
-      }
-      const fence=ribbon(scene,"中心体育场透空网围栏",meshMat,wire,.81);
-      const fenceUV=fence.geometry.attributes.uv;
-      for(let j=0;j<wire.length;j++)for(const k of [0,1]) fenceUV.setXY(2*j+k,j/36*(groundEnds[1]-groundEnds[0])/.77,k*1.77/.64);
-      const upright=new T.InstancedMesh(new T.CylinderGeometry(.039,.049,1.91,8),new T.MeshStandardMaterial({color:0x315e7a,metalness:.38,roughness:.52}),posts.length);
-      posts.forEach((p,i)=>upright.setMatrixAt(i,new T.Matrix4().makeTranslation(...p)));
-      upright.name="田径场蓝色栏柱";upright.castShadow=true;scene.add(upright);
-
-      const stand=stadiumStand.build(),[fx,fz]=local(field.x,field.y);
-      stand.position.set(fx,fieldBase,fz);
-      stand.rotation.y=-bearing;
-      scene.add(stand);
+      scene.add(stadiumView(maps,{ribbon,strips,surface}));
       northWalk.build(scene,maps);
       const backdrop=new T.Group();backdrop.name="求索广场溪桥与图书馆";backdrop.position.y=plazaY;
       campus.add(backdrop);
@@ -380,7 +417,8 @@
         tree(...local(field.x+u,field.y+v),range(5.2,7.6),range(2.31,3.16),"broadleaf");
       }
     }
-    return {stops,paths,level:plazaY,bearing,fromSquare,squarePos,deck,bridgeClear,publicLand,ground,meshFloor,clear,floor,build,plant,region};
+    return {stops,paths,level:plazaY,bearing,fromSquare,squarePos,deck,bridgeClear,publicLand,ground,meshFloor,clear,floor,build,plant,region,
+      plazaStadium,plazaStadiumClearance,plazaStadiumGround};
   }
   window.CampusSportsReach={create};
 })();

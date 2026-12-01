@@ -16,6 +16,7 @@
 
   function* buildDistantTerrain(scene) {
     const {southApproach,shuttle,humanities,xinyuan}=window.CampusWalkLandscape;
+    const {plazaStadiumGround}=window.CampusNorthApproach.connection;
     const xiling=window.CampusXilingJunction;
     const { bounds: [left, top, right, bottom], rows } = window.CAMPUS_ELEVATION;
     const library = window.CAMPUS.buildings.find((place) => place.id === "library");
@@ -39,7 +40,8 @@
         const outside=T.MathUtils.lerp(-4.5,relief,T.MathUtils.smoothstep(distance,.75,1.15)*(1-Math.max(bend,southBank)));
         const trimmed=southApproach.verge(x,z,outside,true);
         const surface=shuttle.cut(x,z,humanities.cut(x,z,xiling.cut(x,z,trimmed,12.0),5.5),true);
-        attributes.setXYZ(i,x,xinyuan.lowerGround(x,z,surface,true),z);
+        const height=xinyuan.lowerGround(x,z,surface,true);
+        attributes.setXYZ(i,x,Math.min(height,plazaStadiumGround(x,z,height)),z);
       }
       if(performance.now()>=end) {
         yield;

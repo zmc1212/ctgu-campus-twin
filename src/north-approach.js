@@ -962,6 +962,7 @@
       updateWater:seconds=>{water.uniforms.seconds.value=seconds;creek.uniforms.seconds.value=seconds;}};
   }
   window.CampusNorthApproach={build,terrain,grade,walkHeight,canWalk:ground.canWalk,shoreDistance,local,plan:ground.plan,
+    plazaStadium:maps=>inner.sports.plazaStadium(maps,{surface,ribbon,strips}),
     connection:inner.sports,region:ground.region,stops:{...inner.stops,...ground.stops},stoneOffset:ground.stoneOffset};
 })();
 
