@@ -2126,9 +2126,17 @@ def check(browser, url, mobile):
             return (first["x"] + first["width"] <= second["x"] or second["x"] + second["width"] <= first["x"] or
                     first["y"] + first["height"] <= second["y"] or second["y"] + second["height"] <= first["y"])
 
-        def select_stop(menu, stop):
+        def tool_trigger(menu):
+            return page.locator(f'button[aria-controls="{menu.get_attribute("id")}-options"]')
+
+        def select_tool_option(menu, value):
             reveal_tools()
-            menu.select_option(stop)
+            activate(tool_trigger(menu))
+            popup = page.locator(f'#{menu.get_attribute("id")}-options')
+            activate(popup.locator(f'[data-value="{value}"]'))
+
+        def select_stop(menu, stop):
+            select_tool_option(menu, stop)
             wait_for_view()
 
         def click_scene(control):
@@ -2185,9 +2193,9 @@ def check(browser, url, mobile):
         step_forward()
         quality = page.locator("#walk-quality")
         assert quality.input_value() == "smooth"
-        quality.select_option("detail")
+        select_tool_option(quality, "detail")
         page.wait_for_function("walkFrame.camera.userData.smoothWalk===false")
-        quality.select_option("smooth")
+        select_tool_option(quality, "smooth")
         page.wait_for_function("walkFrame.camera.userData.smoothWalk===true")
         page.evaluate(WALK_POPULAR_ROUTE, "yunshen-seam")
         visit("square")
@@ -2354,7 +2362,7 @@ def check(browser, url, mobile):
             gym_walk = page.evaluate(WALK_POPULAR_ROUTE, "gym")
             assert {"大学生体育馆溪侧", "大学生体育馆 · 入场通道", "大学生体育馆 · 主馆场地"} <= set(gym_walk), gym_walk
         if mobile:
-            selector = station.bounding_box()
+            selector = tool_trigger(station).bounding_box()
             controls = page.locator(".walk-controls").bounding_box()
             assert selector["x"] >= 0 and controls_are_separate(selector, controls)
             select_stop(station, "wensi-west-bank")
@@ -2506,7 +2514,7 @@ def check(browser, url, mobile):
                 page.locator('[data-walk-move="back"]').tap(force=True)
             assert page.locator("#walk-place").inner_text() == "生材楼 · 校史照片廊"
             select_stop(south_station, "quay-bend")
-            box = south_station.bounding_box()
+            box = tool_trigger(south_station).bounding_box()
             assert box["x"] >= 0 and controls_are_separate(box, page.locator(".walk-controls").bounding_box())
             before = page.evaluate("walkFrame.camera.position.toArray()")
             advance.tap()

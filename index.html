@@ -7,7 +7,7 @@
   <title>三峡大学 · 数字孪生校园</title>
   <meta name="description" content="三峡大学宜昌校本部的展示级数字孪生场景，浏览校园地标、道路、水系与路线。">
   <link rel="icon" href="assets/interface/ctgu-mark.png" type="image/png">
-  <link rel="stylesheet" href="styles.css?v=atlas-1">
+  <link rel="stylesheet" href="styles.css?v=atlas-2">
 </head>
 <body>
   <svg class="icon-definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -47,8 +47,8 @@
       <noscript><p class="scene-loader-hint">请启用 JavaScript 后刷新页面。</p></noscript>
     </div>
   </div>
-  <div class="app-shell" data-tools="closed" data-landmarks="closed" inert aria-busy="true">
-    <header class="topbar" id="scene-tools" hidden>
+  <div class="app-shell" data-tools="open" data-landmarks="closed" inert aria-busy="true">
+    <header class="topbar" id="scene-tools">
       <a class="brand" href="index.html" aria-label="三峡大学数字孪生校园首页">
         <img src="assets/interface/ctgu-mark.png" alt="三峡大学" width="229" height="60">
         <span>校园漫游</span>
@@ -62,7 +62,7 @@
         <button id="close-tools" class="top-action" type="button" aria-label="收起工具"><svg class="ui-icon" aria-hidden="true"><use href="#ui-tools"/></svg><span>收起工具</span></button>
       </div>
     </header>
-    <button id="open-tools" class="top-action tools-trigger" type="button" aria-controls="scene-tools" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="#ui-tools"/></svg>显示工具</button>
+    <button id="open-tools" class="top-action tools-trigger" type="button" aria-controls="scene-tools" aria-expanded="true" hidden><svg class="ui-icon" aria-hidden="true"><use href="#ui-tools"/></svg>显示工具</button>
 
     <main class="workspace">
       <section id="viewport" class="viewport" data-walk="false" tabindex="0" aria-label="三峡大学数字孪生校园视窗">
@@ -78,19 +78,21 @@
           </div>
           <p id="walk-place" class="visually-hidden" role="status">校园步行</p>
           <div class="walk-toolbar" role="group" aria-label="漫游视图工具">
-            <label class="walk-quality top-action"><svg class="ui-icon" aria-hidden="true"><use href="#ui-water"/></svg>
-              <select id="walk-quality" aria-label="漫游画质">
-                <option value="smooth">流畅</option>
-                <option value="detail">精细</option>
+            <div class="tool-select walk-quality">
+              <button class="tool-trigger top-action" type="button" aria-label="漫游画质，流畅" aria-haspopup="listbox" aria-expanded="false" aria-controls="walk-quality-options"><svg class="ui-icon" aria-hidden="true"><use href="#ui-water"/></svg><span id="quality-label">流畅</span><svg class="ui-icon disclosure-icon" aria-hidden="true"><use href="#ui-chevron"/></svg></button>
+              <div id="walk-quality-options" class="tool-options" role="listbox" aria-label="漫游画质" hidden></div>
+              <select id="walk-quality" hidden>
+                <option value="smooth" data-description="简化远处树木和水面倒影">流畅</option>
+                <option value="detail" data-description="保留更多场景细节">精细</option>
               </select>
-              <svg class="ui-icon disclosure-icon" aria-hidden="true"><use href="#ui-chevron"/></svg>
-            </label>
+            </div>
             <button id="walk-fullscreen" class="top-action icon-action" type="button" aria-label="切换全屏" aria-pressed="false" hidden><svg class="ui-icon" aria-hidden="true"><use href="#ui-fullscreen"/></svg></button>
           </div>
           <div class="walking-actions">
-          <label id="gate-stations" class="gate-stations" hidden>
-            <svg class="ui-icon" aria-hidden="true"><use href="#ui-pin"/></svg><span id="gate-station-label">北门沿线</span><svg class="ui-icon disclosure-icon" aria-hidden="true"><use href="#ui-chevron"/></svg>
-            <select id="gate-station" aria-labelledby="gate-station-label">
+          <div id="gate-stations" class="tool-select station-select" hidden>
+            <button class="tool-trigger top-action" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="gate-station-options"><svg class="ui-icon" aria-hidden="true"><use href="#ui-pin"/></svg>北门沿线<svg class="ui-icon disclosure-icon" aria-hidden="true"><use href="#ui-chevron"/></svg></button>
+            <div id="gate-station-options" class="tool-options" role="listbox" aria-label="北门沿线机位" hidden></div>
+            <select id="gate-station" hidden>
               <option value="north-gate">门外校名石</option>
               <optgroup label="北大门外">
                 <option value="north-gate-west-plaza">西侧树阵广场</option>
@@ -135,10 +137,11 @@
               <option value="sports-quay">两馆旁的溪岸步道</option>
               <option value="square-bridge">求索广场西桥头</option>
             </select>
-          </label>
-          <label class="gate-stations" id="south-stations" hidden>
-            <svg class="ui-icon" aria-hidden="true"><use href="#ui-pin"/></svg><span>沿途定位</span><svg class="ui-icon disclosure-icon" aria-hidden="true"><use href="#ui-chevron"/></svg>
-            <select id="south-station" aria-label="求索溪、图书馆、文科楼群与校园南线的沿途位置">
+          </div>
+          <div class="tool-select station-select" id="south-stations" hidden>
+            <button class="tool-trigger top-action" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="south-station-options"><svg class="ui-icon" aria-hidden="true"><use href="#ui-pin"/></svg>沿途定位<svg class="ui-icon disclosure-icon" aria-hidden="true"><use href="#ui-chevron"/></svg></button>
+            <div id="south-station-options" class="tool-options" role="listbox" aria-label="校园沿途机位" hidden></div>
+            <select id="south-station" hidden>
               <option value="" disabled>选择沿途位置</option>
               <optgroup label="求索广场与春日溪岸">
                 <option value="square">求索广场</option>
@@ -266,11 +269,18 @@
                 <option value="xiling-south-walk">西陵二路南侧人行道</option>
               </optgroup>
             </select>
-          </label>
-            <button id="open-tour" class="top-action paper-button" type="button" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#ui-guide"/></svg>导览</button>
+          </div>
+            <div class="walk-action-links">
+              <button id="open-controls-touch" class="top-action" type="button" aria-haspopup="dialog" aria-controls="controls-guide">操作指南</button>
+              <button id="open-tour" class="top-action paper-button" type="button" aria-label="校园路线导览" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#ui-guide"/></svg>导览</button>
+            </div>
           </div>
           <div class="walk-guidance">
-            <p class="walk-input-hint">拖动转向 <i></i> 方向键移动</p>
+            <button id="open-controls" class="walk-controls-preview" type="button" aria-haspopup="dialog" aria-controls="controls-guide" aria-label="操作指南，W A S D 移动，按住鼠标左键拖动转向">
+              <span class="keypad" aria-hidden="true"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>移动</span>
+              <span class="mouse-diagram" aria-hidden="true"></span><span>拖动转向</span>
+              <span class="controls-preview-label">操作指南<svg class="ui-icon" aria-hidden="true"><use href="#ui-right"/></svg></span>
+            </button>
             <p id="walk-hint" class="walk-hint"></p>
           </div>
           <div class="walk-controls" role="group" aria-label="步行方向控制">
@@ -426,6 +436,38 @@
           <span>离线展示</span>
           <span>建筑高度为近似值</span>
         </footer>
+      </dialog>
+
+      <dialog id="controls-guide" class="controls-dialog" aria-labelledby="controls-title">
+        <div class="dialog-header">
+          <h2 id="controls-title">操作指南</h2>
+          <form method="dialog"><button class="dialog-close" type="submit" aria-label="关闭操作指南" autofocus>×</button></form>
+        </div>
+        <div class="controls-cards controls-desktop">
+          <section class="control-card">
+            <div class="control-illustration" aria-hidden="true"><span class="keypad keypad-large"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></div>
+            <h3>键盘移动</h3>
+            <p><kbd>W</kbd> 前进，<kbd>S</kbd> 后退，<kbd>A</kbd> / <kbd>D</kbd> 左右平移。按住 <kbd>Shift</kbd> 加快步行。</p>
+          </section>
+          <section class="control-card">
+            <div class="control-illustration mouse-movement" aria-hidden="true"><span>←</span><span class="mouse-diagram mouse-large"></span><span>→</span></div>
+            <h3>鼠标环顾</h3>
+            <p>按住鼠标左键拖动画面。左右拖动转身，上下拖动抬头或低头。</p>
+          </section>
+          <p class="alternate-controls">也可用 <kbd>↑</kbd> <kbd>↓</kbd> 前后走，<kbd>←</kbd> <kbd>→</kbd> 左右转身。</p>
+        </div>
+        <div class="controls-cards controls-touch">
+          <section class="control-card">
+            <div class="control-illustration" aria-hidden="true"><span class="touch-direction"><span>↑</span><span>←</span><span>→</span><span>↓</span></span></div>
+            <h3>方向盘移动</h3>
+            <p>轻点左下角方向盘走一步，按住可连续移动。左右键用于平移。</p>
+          </section>
+          <section class="control-card">
+            <div class="control-illustration" aria-hidden="true"><span class="touch-swipe">↔</span></div>
+            <h3>手指拖动环顾</h3>
+            <p>用一根手指拖动画面。左右滑动转身，上下滑动调整视线。</p>
+          </section>
+        </div>
       </dialog>
     </main>
   </div>
@@ -734,8 +776,8 @@
   <script defer src="src/walk-planting.js?v=a87f0abe"></script>
   <script defer src="src/north-gate.js?v=97abcb2a"></script>
   <script defer src="src/walk-reflections.js?v=e78499ac"></script>
-  <script defer src="src/walk.js?v=atlas-1"></script>
-  <script defer src="src/app.js?v=atlas-1"></script>
+  <script defer src="src/walk.js?v=atlas-2"></script>
+  <script defer src="src/app.js?v=atlas-2"></script>
   <script>
     // This runs before the deferred scripts, including when opened from disk.
     (() => {

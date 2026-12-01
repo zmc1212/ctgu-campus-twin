@@ -53,6 +53,7 @@
   const walkHud = get("walk-hud");
   const mapHud = get("map-hud");
   const places = get("places-panel");
+  const controlsGuide = get("controls-guide");
   const tray = get("landmark-tray");
   const trayTrigger = get("landmark-trigger");
   const toolsTrigger = get("open-tools");
@@ -84,6 +85,7 @@
   let raycaster;
   let needsRender = true;
   let sceneChange = 0;
+  let activeToolOptions;
   const afterPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const markers = new Map();
   const renderSize = new T.Vector2();
@@ -94,6 +96,7 @@
 
   function openPlaces(focusTarget = search) {
     if (loading.active) return;
+    closeToolOptions();
     if (!places.open) places.showModal();
     focusTarget.focus();
   }
@@ -110,6 +113,7 @@
   }
 
   function setTools(open, moveFocus = false) {
+    if (!open) closeToolOptions();
     shell.dataset.tools = open ? "open" : "closed";
     get("scene-tools").hidden = !open;
     toolsTrigger.hidden = open;
@@ -134,9 +138,129 @@
       touchStart = null;
       if (!start || start.identifier !== end.identifier || Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) > 9) return;
       event.preventDefault();
-      activate();
+      activate(event);
     }, { passive: false });
     button.addEventListener("click", activate);
+  }
+
+  function closeToolOptions(restoreFocus = false) {
+    if (!activeToolOptions) return;
+    const { trigger, popup } = activeToolOptions;
+    activeToolOptions = undefined;
+    popup.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    if (restoreFocus) trigger.focus({ preventScroll: true });
+  }
+
+  function positionToolOptions() {
+    if (!activeToolOptions) return;
+    const { trigger, popup, station } = activeToolOptions;
+    const view = viewport.getBoundingClientRect();
+    const anchor = trigger.getBoundingClientRect();
+    const above = anchor.top - Math.max(view.top, get("scene-tools").getBoundingClientRect().bottom);
+    const below = (tray.hidden ? view.bottom : Math.min(view.bottom, tray.getBoundingClientRect().top)) - anchor.bottom;
+    const opensAbove = station ? above >= 152 || above >= below : below < 152 && above > below;
+    popup.dataset.side = opensAbove ? "above" : "below";
+    popup.style.maxHeight = `${Math.max(0, Math.min(station ? 392 : 220, (opensAbove ? above : below) - 16))}px`;
+  }
+
+  function toolOptionRows(select, popup) {
+    const rows = [];
+    for (const section of select.children) {
+      const grouped = section.tagName === "OPTGROUP";
+      const group = grouped ? make("div", "tool-option-group") : popup;
+      if (grouped) {
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", section.label);
+        const heading = make("p", "tool-option-heading", section.label);
+        heading.setAttribute("aria-hidden", "true");
+        group.append(heading);
+      }
+      for (const option of grouped ? section.children : [section]) {
+        if (option.disabled) continue;
+        const row = make("button", "tool-option");
+        row.type = "button";
+        row.tabIndex = -1;
+        row.dataset.value = option.value;
+        row.setAttribute("role", "option");
+        const text = make("span");
+        text.append(make("strong", "", option.label));
+        if (option.dataset.description) text.append(make("small", "", option.dataset.description));
+        row.append(text);
+        group.append(row);
+        rows.push(row);
+      }
+      if (grouped) popup.append(group);
+    }
+    return rows;
+  }
+
+  function setupToolOptions() {
+    for (const wrapper of walkHud.querySelectorAll(".tool-select")) {
+      const trigger = wrapper.querySelector(".tool-trigger");
+      const popup = wrapper.querySelector(".tool-options");
+      const select = wrapper.querySelector("select");
+      const station = wrapper.classList.contains("station-select");
+      let rows;
+
+      function focusRow(row) {
+        row.focus({ preventScroll: true });
+        row.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+
+      function open(direction = 1) {
+        if (loading.active) return;
+        closeToolOptions();
+        rows ??= toolOptionRows(select, popup);
+        const selectedRow = rows.find((row) => row.dataset.value === select.value);
+        for (const row of rows) row.setAttribute("aria-selected", String(row === selectedRow));
+        activeToolOptions = { trigger, popup, station };
+        positionToolOptions();
+        popup.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+        focusRow(selectedRow ?? (direction < 0 ? rows.at(-1) : rows[0]));
+      }
+
+      onTap(trigger, () => popup.hidden ? open() : closeToolOptions(true));
+      trigger.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        open(event.key === "ArrowUp" ? -1 : 1);
+      });
+      onTap(popup, (event) => {
+        const row = event.target.closest(".tool-option");
+        if (!row) return;
+        closeToolOptions(true);
+        if (!station && select.value === row.dataset.value) return;
+        select.value = row.dataset.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      popup.addEventListener("keydown", (event) => {
+        const index = rows.indexOf(document.activeElement);
+        const next = ({ ArrowDown: Math.min(rows.length - 1, index + 1), ArrowUp: Math.max(0, index - 1), Home: 0, End: rows.length - 1 })[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        focusRow(rows[next]);
+      });
+      wrapper.addEventListener("focusout", (event) => {
+        if (!popup.hidden && event.relatedTarget && !wrapper.contains(event.relatedTarget)) closeToolOptions();
+      });
+
+      if (!station) {
+        const updateQualityLabel = () => {
+          const value = select.selectedOptions[0].label;
+          get("quality-label").textContent = value;
+          trigger.setAttribute("aria-label", `漫游画质，${value}`);
+        };
+        updateQualityLabel();
+        select.addEventListener("change", updateQualityLabel);
+      }
+    }
+
+    document.addEventListener("pointerdown", (event) => {
+      if (activeToolOptions && !activeToolOptions.trigger.parentElement.contains(event.target)) closeToolOptions();
+    });
+    window.addEventListener("resize", positionToolOptions);
   }
 
   function setupPanels(openOverview) {
@@ -151,6 +275,7 @@
 
     function setTray(state, focusTarget) {
       clearTimeout(closeTimer);
+      if (state !== shell.dataset.landmarks) closeToolOptions();
       shell.dataset.landmarks = state;
       tray.hidden = state === "closed";
       trayTrigger.hidden = state === "pinned";
@@ -210,6 +335,11 @@
     onTap(get("close-tools"), () => setTools(false, true));
     onTap(get("open-places"), () => openPlaces());
     onTap(get("open-tour"), () => openPlaces(routeToggle));
+    for (const id of ["open-controls", "open-controls-touch"]) {
+      onTap(get(id), () => {
+        if (!loading.active && !controlsGuide.open) controlsGuide.showModal();
+      });
+    }
     for (const button of tray.querySelectorAll("[data-walk-stop]")) {
       onTap(button, () => enterWalkAt(button.dataset.walkStop));
     }
@@ -245,9 +375,10 @@
     }
 
     document.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || event.defaultPrevented || loading.active || places.open || sources.open ||
+      if (event.key !== "Escape" || event.defaultPrevented || loading.active || document.querySelector("dialog[open]") ||
           document.fullscreenElement || event.target.closest?.("select, input, textarea, [contenteditable]")) return;
-      if (shell.dataset.landmarks !== "closed") setTray("closed", trayTrigger);
+      if (activeToolOptions) closeToolOptions(true);
+      else if (shell.dataset.landmarks !== "closed") setTray("closed", trayTrigger);
       else if (shell.dataset.tools === "open") setTools(false, true);
       else if (mode === "walk") openOverview();
       else return;
@@ -255,7 +386,9 @@
     });
 
     return function closeTransientPanels() {
+      closeToolOptions();
       if (places.open) places.close();
+      if (controlsGuide.open) controlsGuide.close();
       if (shell.dataset.landmarks === "preview" || !hover.matches) setTray("closed");
     };
   }
@@ -330,7 +463,7 @@
     }
     search.addEventListener("input", listPlaces);
     document.addEventListener("keydown", (event) => {
-      if (event.key !== "/" || event.altKey || event.ctrlKey || event.metaKey || sources.open || loading.active ||
+      if (event.key !== "/" || event.altKey || event.ctrlKey || event.metaKey || document.querySelector("dialog[open]") || loading.active ||
           event.target.closest?.("input, textarea, select, [contenteditable]")) return;
       event.preventDefault();
       openPlaces();
@@ -938,6 +1071,7 @@
     });
 
     walk = window.CampusWalk.create(renderer, enterWalkAt, updateWalkHeading);
+    setupToolOptions();
     moveCamera(boundsCenter, overviewOffset, 1, false);
     resize();
     const observer = new ResizeObserver(resize);

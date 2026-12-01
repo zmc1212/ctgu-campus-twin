@@ -588,8 +588,8 @@
 
     function isUsableKey(event) {
       const target = event.target;
-      return active && !window.CampusLoading.active && !event.ctrlKey && !event.metaKey && !event.altKey &&
-        !target.closest?.("input, textarea, select, [contenteditable], dialog, .landmark-tray") &&
+      return active && !event.defaultPrevented && !window.CampusLoading.active && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        !target.closest?.("input, textarea, select, [contenteditable], dialog, .landmark-tray, .tool-options") &&
         !document.querySelector("dialog[open]");
     }
 

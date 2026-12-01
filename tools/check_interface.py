@@ -24,6 +24,12 @@ def activate(page, selector, mobile=False):
     (page.touchscreen.tap if mobile else page.mouse.click)(*center(page, selector))
 
 
+def swipe(touch, start, end):
+    touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [start]})
+    touch.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [end]})
+    touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+
 def ready(page):
     page.wait_for_function("window.CampusLoading?.failed || (document.querySelector('#viewport')?.dataset.ready === 'true' && !CampusLoading.active)",
                            timeout=60000)
@@ -33,6 +39,16 @@ def ready(page):
 def tray_state(page, state):
     page.wait_for_function("state => document.querySelector('.app-shell').dataset.landmarks === state",
                            arg=state)
+
+
+def tools_state(page, opened):
+    assert page.evaluate("""opened => {
+        const header = document.querySelector('#scene-tools');
+        const trigger = document.querySelector('#open-tools');
+        return header.hidden === !opened && trigger.hidden === opened &&
+            trigger.getAttribute('aria-expanded') === String(opened) &&
+            document.querySelector('.app-shell').dataset.tools === (opened ? 'open' : 'closed');
+    }""", opened)
 
 
 def frame(page):
@@ -65,9 +81,31 @@ def desktop(browser, url, directory):
         page.goto(url, wait_until="domcontentloaded")
         ready(page)
         assert not any(url.endswith(".webp") for url in image_requests), image_requests
-        assert page.evaluate("document.querySelector('#scene-tools').hidden")
+        tools_state(page, True)
         start = frame(page)
         tray_state(page, "closed")
+        activate(page, "#open-controls")
+        assert page.locator(".controls-desktop .keypad").is_visible()
+        screenshot(page, directory, "desktop-controls-guide")
+        page.keyboard.press("Escape")
+        page.wait_for_function("!document.getElementById('controls-guide').open")
+        tools_state(page, True)
+
+        quality = page.locator('[aria-controls="walk-quality-options"]')
+        quality.focus()
+        page.keyboard.press("ArrowDown")
+        assert page.evaluate("document.activeElement.dataset.value === 'smooth'")
+        screenshot(page, directory, "desktop-quality-menu")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        assert page.evaluate("walkFrame.camera.userData.smoothWalk === false && document.getElementById('quality-label').textContent === '精细'")
+        activate(page, '[aria-controls="walk-quality-options"]')
+        activate(page, '#walk-quality-options [data-value="smooth"]')
+        assert page.evaluate("walkFrame.camera.userData.smoothWalk === true && document.getElementById('walk-quality-options').hidden")
+
+        activate(page, "#close-tools")
+        tools_state(page, False)
+        assert frame(page) == start
         screenshot(page, directory, "desktop-immersive")
 
         anchor = center(page, "#landmark-trigger")
@@ -87,7 +125,7 @@ def desktop(browser, url, directory):
         page.mouse.move(580, 315)
         assert frame(page) == start
         activate(page, "#open-tools")
-        page.wait_for_function("!document.getElementById('scene-tools').hidden")
+        tools_state(page, True)
         page.wait_for_function("[...document.querySelectorAll('.landmark img')].every(image => image.naturalWidth > 0)")
         screenshot(page, directory, "desktop-expanded")
         assert frame(page) == start
@@ -102,11 +140,12 @@ def desktop(browser, url, directory):
         tray_state(page, "closed")
 
         page.keyboard.press("Escape")
-        assert page.evaluate("document.getElementById('scene-tools').hidden")
+        tools_state(page, False)
         page.keyboard.press("Escape")
         ready(page)
         assert page.evaluate("document.querySelector('#viewport').dataset.walk === 'false'")
         assert page.evaluate("document.getElementById('map-selection-name').textContent") == "北大门"
+        tools_state(page, False)
         activate(page, "#open-tools")
         page.wait_for_function("performance.getEntriesByType('resource').some(entry => entry.name.endsWith('campus-water-map.webp'))")
         screenshot(page, directory, "desktop-overview")
@@ -142,13 +181,36 @@ def phone(browser, directory):
         ready(page)
         start = frame(page)
         tray_state(page, "closed")
+        tools_state(page, True)
         assert page.evaluate("[...document.querySelectorAll('[data-walk-move]')].every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44)")
+        assert page.locator("#close-tools span").is_visible()
+        activate(page, "#open-controls-touch", mobile=True)
+        assert page.locator(".controls-touch .touch-direction").is_visible()
+        screenshot(page, directory, "mobile-controls-guide")
+        activate(page, "#controls-guide .dialog-close", mobile=True)
+        page.wait_for_function("!document.getElementById('controls-guide').open")
+
+        activate(page, '[aria-controls="gate-station-options"]', mobile=True)
+        assert page.evaluate("""() => {
+            const menu = document.getElementById('gate-station-options');
+            const box = menu.getBoundingClientRect();
+            return menu.dataset.side === 'above' && menu.scrollHeight > menu.clientHeight &&
+                box.top > 0 && box.left > 0 && box.right <= innerWidth &&
+                menu.querySelector('[aria-label="文思湖"]') && menu.querySelector('[aria-selected="true"]').dataset.value === 'north-gate';
+        }""")
+        screenshot(page, directory, "mobile-stations-menu")
+        touch = page.context.new_cdp_session(page)
+        menu_box = page.locator("#gate-station-options").bounding_box()
+        x = menu_box["x"] + menu_box["width"] / 2
+        swipe(touch, {"x": x, "y": menu_box["y"] + 270}, {"x": x, "y": menu_box["y"] + 110})
+        page.wait_for_function("document.getElementById('gate-station-options').scrollTop > 10")
+        assert page.evaluate("document.getElementById('gate-station').value === 'north-gate'")
+        activate(page, '[aria-controls="gate-station-options"]', mobile=True)
+        activate(page, "#close-tools", mobile=True)
+        tools_state(page, False)
         screenshot(page, directory, "mobile-immersive")
         heading = page.evaluate("walkFrame.camera.quaternion.toArray()")
-        touch = page.context.new_cdp_session(page)
-        touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": 175, "y": 464}]})
-        touch.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": 247, "y": 472}]})
-        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        swipe(touch, {"x": 175, "y": 464}, {"x": 247, "y": 472})
         page.wait_for_function("q => 1 - Math.abs(walkFrame.camera.quaternion.dot(new THREE.Quaternion(...q))) > .001", arg=heading)
         activate(page, "#landmark-trigger", mobile=True)
         tray_state(page, "pinned")
@@ -163,9 +225,15 @@ def phone(browser, directory):
         ready(page)
         tray_state(page, "closed")
         assert page.evaluate("document.getElementById('walk-title').textContent") == "水电楼"
+        tools_state(page, False)
 
         activate(page, "#open-tools", mobile=True)
-        assert page.evaluate("!document.getElementById('scene-tools').hidden")
+        tools_state(page, True)
+        activate(page, '[aria-controls="gate-station-options"]', mobile=True)
+        page.locator('#gate-station-options [data-value="hydro-entry"]').evaluate("row => row.scrollIntoView({block: 'nearest'})")
+        activate(page, '#gate-station-options [data-value="hydro-entry"]', mobile=True)
+        ready(page)
+        assert page.evaluate("document.getElementById('gate-station').value === 'hydro-entry'")
         screenshot(page, directory, "mobile-tools")
         activate(page, "#overview", mobile=True)
         ready(page)
