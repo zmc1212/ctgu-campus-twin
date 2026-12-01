@@ -6,6 +6,7 @@
   const campus = window.CAMPUS;
   const model = window.CampusModel;
   const get = (id) => document.getElementById(id);
+  const shell = document.querySelector(".app-shell");
   const viewport = get("viewport");
   const labels = get("labels");
   const locate = new Map(campus.landmarks.map((place) => [place.id, place]));
@@ -35,10 +36,7 @@
   const mapBase = document.createElement("canvas");
   [mapBase.width, mapBase.height] = [map.width, map.height];
   const [left, top, right, bottom] = campus.bounds;
-  const mapScale = Math.min((map.width - 18) / (right - left), (map.height - 16) / (bottom - top));
-  const mapOffsetX = (map.width - (right - left) * mapScale) / 2;
-  const mapOffsetY = (map.height - (bottom - top) * mapScale) / 2;
-  const mapPoint = (x, y) => [mapOffsetX + (x - left) * mapScale, mapOffsetY + (y - top) * mapScale];
+  const mapPoint = (x, y) => [(x - left) / (right - left) * map.width, (y - top) / (bottom - top) * map.height];
   const midpoint = [(left + right) / 2, (top + bottom) / 2];
   const layerButtons = [...document.querySelectorAll("button[data-layer]")];
   const routeToggle = get("route-toggle");
@@ -53,10 +51,20 @@
   const overview = get("overview");
   const walkView = get("walk-view");
   const walkHud = get("walk-hud");
+  const mapHud = get("map-hud");
+  const places = get("places-panel");
+  const tray = get("landmark-tray");
+  const trayTrigger = get("landmark-trigger");
+  const toolsTrigger = get("open-tools");
+  const thumbnails = [...tray.querySelectorAll("img[data-src]")];
+  const previews = new Map(thumbnails.map((image) => [image.closest("[data-walk-stop]").dataset.walkStop, image.dataset.src]));
+  const waterPins = new Map();
+  const insetMedia = matchMedia("(min-width: 1031px) and (min-height: 560px)");
   const stationNames = new Map([...walkHud.querySelectorAll("#gate-station option, #south-station option")]
     .map(option => [option.value, option.textContent]));
   const sources = get("sources");
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let minimapStarted = false;
   let minimapDirty = true;
 
   let selected = locate.get("library") || campus.landmarks[0];
@@ -83,6 +91,176 @@
   const overviewOffset = new T.Vector3(590, 980, 1370);
   const cameraDistance = overviewOffset.length();
   const track = campus.route.map((stop) => locate.get(stop.id));
+
+  function openPlaces(focusTarget = search) {
+    if (loading.active) return;
+    if (!places.open) places.showModal();
+    focusTarget.focus();
+  }
+
+  function updateWalkHeading(place, stop) {
+    const [title, subtitle] = place.split(" · ", 2);
+    const heading = get("walk-title");
+    heading.textContent = title;
+    heading.classList.toggle("long-title", title.length > 5);
+    const note = get("walk-subtitle");
+    note.textContent = stop === "north-gate" ? "门外校名石" : (subtitle ?? "");
+    note.hidden = !note.textContent;
+    get("compact-place").textContent = title;
+  }
+
+  function setTools(open, moveFocus = false) {
+    shell.dataset.tools = open ? "open" : "closed";
+    get("scene-tools").hidden = !open;
+    toolsTrigger.hidden = open;
+    toolsTrigger.setAttribute("aria-expanded", String(open));
+    if (open && mode !== "walk") {
+      updateMapSelection();
+      refreshMapInset();
+    }
+    if (moveFocus) (open ? (mode === "walk" ? walkView : overview) : toolsTrigger).focus({ preventScroll: true });
+  }
+
+  function onTap(button, activate) {
+    let touchStart;
+    button.addEventListener("touchstart", (event) => {
+      touchStart = event.touches.length === 1 ? event.touches[0] : null;
+    }, { passive: true });
+    button.addEventListener("touchcancel", () => { touchStart = null; });
+    // A tap immediately after panning the scene can lose its synthesized click.
+    button.addEventListener("touchend", (event) => {
+      const start = touchStart;
+      const end = event.changedTouches[0];
+      touchStart = null;
+      if (!start || start.identifier !== end.identifier || Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) > 9) return;
+      event.preventDefault();
+      activate();
+    }, { passive: false });
+    button.addEventListener("click", activate);
+  }
+
+  function setupPanels(openOverview) {
+    const hover = matchMedia("(min-width: 801px) and (hover: hover) and (pointer: fine)");
+    const pin = get("pin-landmarks");
+    const close = get("close-landmarks");
+    const dock = tray.closest(".landmark-dock");
+    const observeThumbnails = "IntersectionObserver" in window;
+    const requestThumbnail = (image) => { image.src = image.dataset.src; };
+    let closeTimer;
+    let returningFocus = false;
+
+    function setTray(state, focusTarget) {
+      clearTimeout(closeTimer);
+      shell.dataset.landmarks = state;
+      tray.hidden = state === "closed";
+      trayTrigger.hidden = state === "pinned";
+      trayTrigger.setAttribute("aria-expanded", String(state !== "closed"));
+      pin.hidden = state !== "preview";
+      close.hidden = state === "preview";
+      if (!observeThumbnails && state !== "closed") thumbnails.filter((image) => !image.hasAttribute("src")).forEach(requestThumbnail);
+      returningFocus = focusTarget === trayTrigger;
+      focusTarget?.focus({ preventScroll: true });
+      returningFocus = false;
+    }
+
+    function openPreview() {
+      if (hover.matches && !loading.active && shell.dataset.landmarks === "closed") setTray("preview");
+    }
+
+    function queueClose() {
+      if (shell.dataset.landmarks !== "preview") return;
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => {
+        const focused = document.activeElement;
+        if (!trayTrigger.matches(":hover") && !tray.matches(":hover") &&
+            !(dock.contains(focused) && focused.matches(":focus-visible"))) setTray("closed");
+      }, 170);
+    }
+
+    trayTrigger.addEventListener("pointerenter", (event) => {
+      if (event.pointerType !== "touch") openPreview();
+    });
+    trayTrigger.addEventListener("focus", () => {
+      if (!returningFocus && trayTrigger.matches(":focus-visible")) openPreview();
+    });
+    onTap(trayTrigger, () => setTray("pinned", close));
+    pin.addEventListener("click", () => setTray("pinned", close));
+    onTap(close, () => setTray("closed", trayTrigger));
+    for (const surface of [trayTrigger, tray]) {
+      surface.addEventListener("pointerenter", () => clearTimeout(closeTimer));
+      surface.addEventListener("pointerleave", queueClose);
+      surface.addEventListener("focusout", queueClose);
+    }
+    hover.addEventListener("change", () => {
+      if (shell.dataset.landmarks === "preview") setTray("closed");
+    });
+
+    if (observeThumbnails) {
+      const observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          requestThumbnail(entry.target);
+          observer.unobserve(entry.target);
+        }
+      }, { root: tray.querySelector(".filmstrip"), rootMargin: "0px 40px" });
+      thumbnails.forEach((image) => observer.observe(image));
+    }
+
+    onTap(toolsTrigger, () => setTools(true, true));
+    onTap(get("close-tools"), () => setTools(false, true));
+    onTap(get("open-places"), () => openPlaces());
+    onTap(get("open-tour"), () => openPlaces(routeToggle));
+    for (const button of tray.querySelectorAll("[data-walk-stop]")) {
+      onTap(button, () => enterWalkAt(button.dataset.walkStop));
+    }
+    get("close-places").addEventListener("click", () => places.close());
+    places.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !event.isComposing) {
+        event.preventDefault();
+        places.close();
+      }
+    });
+    places.addEventListener("click", (event) => {
+      if (event.target === places) {
+        const { left: x, right, top: y, bottom } = places.getBoundingClientRect();
+        if (event.clientX < x || event.clientX > right || event.clientY < y || event.clientY > bottom) places.close();
+      }
+    });
+
+    const fullscreen = get("walk-fullscreen");
+    if (document.fullscreenEnabled) {
+      fullscreen.hidden = false;
+      fullscreen.title = "切换全屏";
+      fullscreen.addEventListener("click", async () => {
+        try {
+          if (document.fullscreenElement) await document.exitFullscreen();
+          else await document.documentElement.requestFullscreen();
+        } catch {
+          fullscreen.title = "当前浏览器无法切换全屏";
+        }
+      });
+      document.addEventListener("fullscreenchange", () => {
+        fullscreen.setAttribute("aria-pressed", String(Boolean(document.fullscreenElement)));
+      });
+    }
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || loading.active || places.open || sources.open ||
+          document.fullscreenElement || event.target.closest?.("select, input, textarea, [contenteditable]")) return;
+      if (shell.dataset.landmarks !== "closed") setTray("closed", trayTrigger);
+      else if (shell.dataset.tools === "open") setTools(false, true);
+      else if (mode === "walk") openOverview();
+      else return;
+      event.preventDefault();
+    });
+
+    return function closeTransientPanels() {
+      if (places.open) places.close();
+      if (shell.dataset.landmarks === "preview" || !hover.matches) setTray("closed");
+    };
+  }
+
+  let closeTransientPanels;
 
   function make(tag, className, text) {
     const element = document.createElement(tag);
@@ -136,6 +314,7 @@
   }
 
   function buildUI() {
+    closeTransientPanels = setupPanels(openOverview);
     poiFilters.replaceChildren();
     for (const [key, [name]] of Object.entries(categories)) {
       const button = make("button", "filter-button", key === "all" ? name : name.replace(/科研|景观|设施|校园/g, ""));
@@ -151,10 +330,10 @@
     }
     search.addEventListener("input", listPlaces);
     document.addEventListener("keydown", (event) => {
-      if (event.key !== "/" || event.altKey || event.ctrlKey || event.metaKey || sources.open ||
-          event.target.matches("input, textarea, [contenteditable]")) return;
+      if (event.key !== "/" || event.altKey || event.ctrlKey || event.metaKey || sources.open || loading.active ||
+          event.target.closest?.("input, textarea, select, [contenteditable]")) return;
       event.preventDefault();
-      search.focus();
+      openPlaces();
     });
     get("open-sources").addEventListener("click", () => sources.showModal());
     sources.addEventListener("click", (event) => {
@@ -174,61 +353,73 @@
       labels.append(button);
     }
 
+    const waterLabels = new Map([
+      ["wensi-lake", "文思湖"], ["north-gate", "北大门"], ["hydro", "水电基石广场"],
+      ["qiusuo", "求索溪"], ["lianxin-lake", "莲心湖"],
+    ]);
+    for (const [id, name] of waterLabels) {
+      const place = locate.get(id);
+      if (!place) continue;
+      const [x, y] = id === "hydro" ? campus.hydroCourt : [place.x, place.y];
+      const [px, py] = mapPoint(x, y);
+      const pin = make("button", "water-map-pin", name);
+      pin.type = "button";
+      pin.dataset.poi = id;
+      pin.style.left = `${px / map.width * 100}%`;
+      pin.style.top = `${py / map.height * 100}%`;
+      pin.setAttribute("aria-pressed", String(place === selected));
+      pin.addEventListener("click", () => choose(place, true));
+      waterPins.set(id, pin);
+      get("mini-map-labels").append(pin);
+    }
+
     describe(selected);
     const total = get("poi-count");
     if (total) total.textContent = campus.landmarks.length;
     listPlaces();
     updateRouteControls();
-    overview.addEventListener("click", () => changeScene("正在打开校园沙盘", () => showMode("overview"), loadOverview));
-    topView.addEventListener("click", () => changeScene("正在打开校园俯视图", () => showMode("top"), loadOverview));
+    topView.addEventListener("click", () => {
+      const next = mode === "top" ? "overview" : "top";
+      changeScene(next === "top" ? "正在打开校园俯视图" : "正在打开校园沙盘", () => showMode(next), loadOverview);
+    });
     walkView.addEventListener("click", () => {
       if(mode!=="walk" && walkEntries.has(selected.id)) enterWalkAt(walkEntries.get(selected.id)[1]);
       else if(mode!=="walk") changeScene("正在打开地面漫游", () => showMode("walk"));
     });
-    const exitButton = get("walk-exit");
-    async function exitWalk() {
-      if (mode !== "walk" || loading.active) return;
-      const switched = await changeScene("正在打开校园沙盘", () => {
+    async function openOverview() {
+      if (mode === "overview" || loading.active) return;
+      if (mode === "top") {
+        await changeScene("正在打开校园沙盘", () => showMode("overview"), loadOverview);
+        return;
+      }
+      await changeScene("正在打开校园沙盘", () => {
         showMode("overview", false);
         const stop=walk?.stop??"";
-        if(stop==="hydro" || stop.startsWith("hydro-")) choose(locate.get("hydro"),true);
-        else if(["gym-front","gym-entry","gym-court"].includes(stop)) choose(locate.get("gymnasium"),true);
-        else if(walk?.atNorthGate) choose(locate.get("north-gate"),true);
-        else if(Object.hasOwn(window.CampusLibraryLobby.stops,stop)) choose(locate.get("library"),true);
-        else if(Object.hasOwn(window.CampusBioForecourt.stops,stop)) choose(locate.get("bio-materials"),true);
-        else if(["qiusuo-blossom","qiusuo-blossom-path"].includes(stop)) choose(locate.get("qiusuo"),true);
-        else if(Object.hasOwn(window.CampusWalkLandscape.humanities.stops,stop)) choose(locate.get("humanities"),true);
-        else if(Object.hasOwn(window.CampusWalkLandscape.xinyuan.stops,stop)) choose(locate.get("xinyuan"),true);
-        else if(["south-gate","south-gate-outside"].includes(stop)) choose(locate.get("south-gate"),true);
-        else if(Object.hasOwn(window.CampusSouthApproach.westGate.stops,stop)) choose(locate.get("west-second-gate"),true);
-        else if(Object.hasOwn(window.CampusXilingJunction.stops,stop)) choose(locate.get("xiling-second-road"),true);
+        if (stop === "hydro" || stop.startsWith("hydro-")) choose(locate.get("hydro"));
+        else if (["gym-front", "gym-entry", "gym-court"].includes(stop)) choose(locate.get("gymnasium"));
+        else if (walk.atNorthGate) choose(locate.get("north-gate"));
+        else if (Object.hasOwn(window.CampusLibraryLobby.stops, stop)) choose(locate.get("library"));
+        else if (Object.hasOwn(window.CampusBioForecourt.stops, stop)) choose(locate.get("bio-materials"));
+        else if (["qiusuo-blossom", "qiusuo-blossom-path"].includes(stop)) choose(locate.get("qiusuo"));
+        else if (Object.hasOwn(window.CampusWalkLandscape.humanities.stops, stop)) choose(locate.get("humanities"));
+        else if (Object.hasOwn(window.CampusWalkLandscape.xinyuan.stops, stop)) choose(locate.get("xinyuan"));
+        else if (["south-gate", "south-gate-outside"].includes(stop)) choose(locate.get("south-gate"));
+        else if (Object.hasOwn(window.CampusSouthApproach.westGate.stops, stop)) choose(locate.get("west-second-gate"));
+        else if (Object.hasOwn(window.CampusXilingJunction.stops, stop)) choose(locate.get("xiling-second-road"));
       }, loadOverview);
-      if (switched) walkView.focus({ preventScroll: true });
     }
-    exitButton.addEventListener("click", exitWalk);
-    // Some touch browsers suppress the compatibility click immediately after a canvas drag.
-    let exitTouch;
-    exitButton.addEventListener("pointerdown", (event) => {
-      if (event.pointerType === "touch" && event.isPrimary) exitTouch = event;
-    });
-    exitButton.addEventListener("pointercancel", () => { exitTouch = null; });
-    exitButton.addEventListener("pointerup", (event) => {
-      const start = exitTouch;
-      exitTouch = null;
-      if (start?.pointerId === event.pointerId && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < 9) {
-        event.preventDefault();
-        exitWalk();
-      }
-    });
-    document.addEventListener("keydown", (event) => {
-      if (mode === "walk" && event.key === "Escape" && !sources.open && !event.defaultPrevented) {
-        exitWalk();
-      }
-    });
+    onTap(overview, openOverview);
     get("reset-view").addEventListener("click", () => {
       routeStep = -1;
       pauseRoute();
       changeScene("正在打开校园沙盘", () => showMode("overview"), loadOverview);
+    });
+    get("zoom-in").addEventListener("click", () => zoomMap(1.25));
+    get("zoom-out").addEventListener("click", () => zoomMap(1 / 1.25));
+    get("map-selection").addEventListener("click", () => {
+      const entry = walkEntries.get(selected.id);
+      if (entry) enterWalkAt(entry[1]);
+      else openPlaces(get("close-places"));
     });
     for (const button of layerButtons) {
       button.addEventListener("click", () => {
@@ -245,26 +436,40 @@
         needsRender = true;
       });
     }
+    function withTourScene(action) {
+      if (loading.active) return;
+      if (mode === "walk") {
+        changeScene("正在打开校园沙盘", () => showMode("overview", false), loadOverview)
+          .then((ready) => { if (ready) action(); });
+      } else {
+        if (places.open) places.close();
+        action();
+      }
+    }
     routeToggle.addEventListener("click", () => {
       if (playing) return pauseRoute();
-      playing = true;
-      startRouteStep(routeStep < 0 || routeStep === track.length - 1 ? 0 : routeStep);
+      withTourScene(() => {
+        playing = true;
+        startRouteStep(routeStep < 0 || routeStep === track.length - 1 ? 0 : routeStep);
+      });
     });
     routePrev.addEventListener("click", () => {
       pauseRoute();
-      startRouteStep(Math.max(0, routeStep - 1));
+      withTourScene(() => startRouteStep(Math.max(0, routeStep - 1)));
     });
     routeNext.addEventListener("click", () => {
       pauseRoute();
-      startRouteStep(Math.min(track.length - 1, routeStep + 1));
+      withTourScene(() => startRouteStep(Math.min(track.length - 1, routeStep + 1)));
     });
+    get("pause-tour").addEventListener("click", pauseRoute);
     map.addEventListener("click", (event) => {
       if (!controls || mode === "walk") return;
       const rect = map.getBoundingClientRect();
-      const x = left + ((event.clientX - rect.left) * map.width / rect.width - mapOffsetX) / mapScale;
-      const y = top + ((event.clientY - rect.top) * map.height / rect.height - mapOffsetY) / mapScale;
+      const x = left + (event.clientX - rect.left) / rect.width * (right - left);
+      const y = top + (event.clientY - rect.top) / rect.height * (bottom - top);
       if (x >= left && x <= right && y >= top && y <= bottom) focusPoint(x, y, Math.max(camera.zoom, 1.25));
     });
+    insetMedia.addEventListener("change", refreshMapInset);
   }
 
   function choose(place, focus = false, fromRoute = false) {
@@ -273,17 +478,36 @@
     describe(place);
     for (const row of poiList.querySelectorAll(".poi-row")) row.setAttribute("aria-pressed", String(row.dataset.poi === place.id));
     for (const [id, marker] of markers) marker.setAttribute("aria-pressed", String(id === place.id));
+    for (const [id, marker] of waterPins) marker.setAttribute("aria-pressed", String(id === place.id));
     campusScene?.mark(place);
     minimapDirty = true;
     needsRender = true;
     if (focus && mode === "walk") {
-      if (!fromRoute && ["library","qiusuo","north-gate"].includes(place.id)) {
-        enterWalkAt(place.id === "qiusuo" ? "river" : place.id);
-        return;
-      }
-      showMode("overview", false);
+      const entry = walkEntries.get(place.id);
+      if (entry && !fromRoute) enterWalkAt(place.id === "qiusuo" ? "river" : entry[1]);
+      else changeScene("正在打开校园沙盘", () => {
+        showMode("overview", false);
+        focusPoint(place.x, place.y, 2.25);
+      }, loadOverview);
+      return;
     }
+    if (mode !== "walk") updateMapSelection();
     if (focus) focusPoint(place.x, place.y, mode === "top" ? 1.9 : 2.25);
+  }
+
+  function updateMapSelection() {
+    const entry = walkEntries.get(selected.id);
+    const photo = get("map-selection-image");
+    const source = entry && previews.get(entry[1]);
+    get("map-selection-name").textContent = selected.name;
+    get("map-selection-action").textContent = entry ? "进入漫游" : "查看地点";
+    if (source && shell.dataset.tools === "open") {
+      photo.src = source;
+      photo.hidden = false;
+    } else photo.hidden = true;
+    for (const button of tray.querySelectorAll("[data-walk-stop]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.walkStop === entry?.[1]));
+    }
   }
 
   function updateRouteControls() {
@@ -292,6 +516,9 @@
     const action = routeToggle.querySelector("[data-route-label]") || routeToggle;
     action.textContent = playing ? "暂停路线" : "播放路线";
     routeStatus.textContent = at ? `${routeStep + 1}/${track.length} · ${at.name}` : `${track.length} 站 · 校园导览`;
+    get("map-tour").hidden = !playing || mode === "walk";
+    mapHud.dataset.touring = String(playing && mode !== "walk");
+    get("map-tour-stop").textContent = routeStatus.textContent;
     routePrev.disabled = routeStep <= 0;
     routeNext.disabled = routeStep >= track.length - 1;
     if (routeLine) routeLine.visible = routeStep >= 0;
@@ -321,6 +548,9 @@
     camera.right = height * ratio / 2;
     camera.top = height / 2;
     camera.bottom = -height / 2;
+    if (insetMedia.matches) {
+      camera.setViewOffset(bounds.width, bounds.height, -Math.round(bounds.width * .12), 20, bounds.width, bounds.height);
+    } else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     renderer.setSize(bounds.width, bounds.height);
     walk?.size(bounds.width, bounds.height);
@@ -353,18 +583,27 @@
     moveCamera(target, offset, zoom);
   }
 
+  function zoomMap(scale) {
+    if (!controls || mode === "walk") return;
+    const target = controls.target.clone();
+    const offset = camera.position.clone().sub(target);
+    const zoom = T.MathUtils.clamp(camera.zoom * scale, controls.minZoom, controls.maxZoom);
+    moveCamera(target, offset, zoom);
+  }
+
   function reportSceneFailure(failure) {
     loading.fail("三维场景暂时无法显示，请重新加载。");
     console.error(failure);
   }
 
-  async function changeScene(message, update, prepare, build) {
+  async function changeScene(message, update, prepare, build, destination = "") {
     if (loading.failed) return false;
     const request = ++sceneChange;
     const current = () => request === sceneChange;
     const focused = document.activeElement;
+    closeTransientPanels();
     walk.cancelPending();
-    loading.stage(message, true);
+    loading.stage(message, true, destination);
     try {
       if (prepare) {
         await prepare((loaded,total) => {
@@ -382,7 +621,10 @@
       await drawPreparedScene(current, true);
       if (!current()) return false;
       loading.ready();
-      focused?.focus({ preventScroll: true });
+      const fallback = toolsTrigger.hidden ? (mode === "walk" ? walkView : overview) : toolsTrigger;
+      const nextFocus = focused?.getClientRects().length && !focused.closest("[hidden], [inert]") &&
+        focused !== document.body ? focused : fallback;
+      nextFocus.focus({ preventScroll: true });
       return true;
     } catch (failure) {
       if (request === sceneChange) reportSceneFailure(failure);
@@ -409,7 +651,7 @@
   function enterWalkAt(stop) {
     const name = window.CampusWalk.stopName(stop) ?? stationNames.get(stop);
     if (name) changeScene(`正在前往 ${name}`, () => showWalkAt(stop), progress => prepareWalkStop(stop, progress),
-      current => walk.prepareStop(stop,current,message=>loading.stage(message,true)));
+      current => walk.prepareStop(stop,current,message=>loading.stage(message,true)), name);
   }
 
   function prepareWalkStop(stop, progress) {
@@ -429,12 +671,11 @@
     mode = next;
     const walking = mode === "walk";
     for (const [key, button] of [["overview", overview], ["top", topView], ["walk", walkView]]) {
-      button.setAttribute("aria-pressed", String(mode === key));
-      button.classList.toggle("is-active", mode === key);
+      button.setAttribute("aria-pressed", String(mode === key || (key === "overview" && mode === "top")));
     }
     walkHud.hidden = !walking;
+    mapHud.hidden = walking;
     viewport.dataset.walk = String(walking);
-    viewport.closest(".workspace").dataset.walk = String(walking);
     walk?.setActive(walking);
     if (controls) {
       controls.enabled = !walking;
@@ -451,10 +692,14 @@
       travel = null;
       return;
     }
+    const viewName = mode === "top" ? "校园俯视图" : "校园沙盘";
+    get("map-title").textContent = get("compact-place").textContent = viewName;
+    updateMapSelection();
+    refreshMapInset();
     if (mode === "top") {
-      moveCamera(boundsCenter, new T.Vector3(0, cameraDistance, 0.08), 0.96, animate);
+      moveCamera(boundsCenter, new T.Vector3(0, cameraDistance, 0.08), insetMedia.matches ? .82 : .95, animate);
     } else {
-      moveCamera(boundsCenter, overviewOffset, 1, animate);
+      moveCamera(boundsCenter, overviewOffset, insetMedia.matches ? .81 : 1, animate);
     }
   }
 
@@ -501,47 +746,48 @@
       points.forEach((p, index) => index ? ctx.lineTo(...mapPoint(...p)) : ctx.moveTo(...mapPoint(...p)));
       if (close) ctx.closePath();
     };
-    ctx.fillStyle = "#102328";
+    ctx.fillStyle = "#e0e5ce";
     ctx.fillRect(0, 0, map.width, map.height);
-    ctx.strokeStyle = "#1f3839";
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    for (let x = 10; x < map.width; x += 14) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, map.height);
-    }
-    for (let y = 10; y < map.height; y += 14) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(map.width, y);
-    }
-    ctx.stroke();
 
     path(campus.boundary, true);
-    ctx.fillStyle = "#224f46";
+    ctx.fillStyle = "#d6dfc1";
     ctx.fill();
-    ctx.strokeStyle = "#609083";
+    ctx.strokeStyle = "#809c89";
     ctx.stroke();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = "#71897d";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#f1ebd8";
     for (const road of campus.roads.filter((item) => item.kind !== "path")) {
       path(road.points);
       ctx.stroke();
     }
-    ctx.fillStyle = "#438d9c";
-    ctx.strokeStyle = "#438d9c";
+    ctx.fillStyle = "#377c80";
+    ctx.strokeStyle = "#377c80";
     for (const water of campus.waters) {
       path(water.points, !water.width);
       if (water.width) ctx.stroke();
       else ctx.fill();
     }
-    ctx.fillStyle = "#a8b6a2";
+    ctx.fillStyle = "#9ea88f";
     for (const building of campus.buildings) {
       const [x, y] = mapPoint(building.x, building.y);
-      ctx.fillRect(x - 0.9, y - 0.75, 1.8, 1.5);
+      ctx.fillRect(x - 3, y - 2, 6, 4);
     }
-    ctx.fillStyle = "#a4c4b8";
-    ctx.font = "10px sans-serif";
-    ctx.fillText("N", 13, 19);
+  }
+
+  function refreshMapInset() {
+    if (!insetMedia.matches || mode === "walk" || shell.dataset.tools !== "open") return;
+    if (!minimapStarted) {
+      minimapStarted = true;
+      minimapBase();
+      const artwork = new Image();
+      artwork.onload = () => {
+        mapBase.getContext("2d").drawImage(artwork, 0, 0, map.width, map.height);
+        minimapDirty = true;
+        refreshMapInset();
+      };
+      artwork.src = "assets/interface/campus-water-map.webp";
+    }
+    if (minimapDirty) drawMinimap();
   }
 
   function drawMinimap() {
@@ -550,15 +796,15 @@
     const y = controls ? controls.target.z + midpoint[1] : midpoint[1];
     const [u, v] = mapPoint(x, y);
     if (u >= 3 && u <= map.width - 3 && v >= 3 && v <= map.height - 3) {
-      mapContext.lineWidth = 1;
-      mapContext.strokeStyle = "#8ae7d9";
-      mapContext.strokeRect(u - 8, v - 6, 16, 12);
+      mapContext.lineWidth = 2;
+      mapContext.strokeStyle = "#32594b";
+      mapContext.strokeRect(u - 12, v - 9, 24, 18);
     }
     if (selected) {
       const [a, b] = mapPoint(selected.x, selected.y);
       mapContext.beginPath();
-      mapContext.arc(a, b, 3.5, 0, Math.PI * 2);
-      mapContext.fillStyle = "#f7ce8e";
+      mapContext.arc(a, b, 6, 0, Math.PI * 2);
+      mapContext.fillStyle = "#9a463e";
       mapContext.fill();
     }
     minimapDirty = false;
@@ -605,7 +851,7 @@
     placeLabels();
     const offset = camera.position.clone().sub(controls.target);
     get("compass-needle").style.transform = `rotate(${Math.atan2(offset.x, offset.z) * 180 / Math.PI}deg)`;
-    if (minimapDirty) drawMinimap();
+    refreshMapInset();
     needsRender = false;
   }
 
@@ -654,8 +900,6 @@
     loading.stage("正在初始化三维引擎");
     await afterPaint();
     buildUI();
-    minimapBase();
-    drawMinimap();
     try {
       renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     } catch {
@@ -693,7 +937,7 @@
       minimapDirty = true;
     });
 
-    walk = window.CampusWalk.create(renderer, enterWalkAt);
+    walk = window.CampusWalk.create(renderer, enterWalkAt, updateWalkHeading);
     moveCamera(boundsCenter, overviewOffset, 1, false);
     resize();
     const observer = new ResizeObserver(resize);
@@ -701,11 +945,14 @@
     connectPick();
     const walkStopFromHash = () => location.hash.slice(1);
     const requestedStop = walkStopFromHash() || "north-gate";
-    if (window.CampusWalk.needsCampus(requestedStop)) loading.stage("正在加载校内漫游");
+    if (window.CampusWalk.needsCampus(requestedStop)) {
+      loading.stage("正在加载校内漫游", false, stationNames.get(requestedStop));
+    }
     await prepareWalkStop(requestedStop, loading.progress);
-    loading.stage("正在生成入口场景");
-    await afterPaint();
     const initialStop = window.CampusWalk.hasStop(requestedStop) ? requestedStop : "north-gate";
+    const initialName = window.CampusWalk.stopName(initialStop);
+    loading.stage("正在生成入口场景", false, initialName);
+    await afterPaint();
     await walk.prepareStop(initialStop, () => true, loading.stage);
     showWalkAt(initialStop);
     await drawPreparedScene(() => true);

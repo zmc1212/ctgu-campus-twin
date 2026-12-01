@@ -1,5 +1,6 @@
-"""Check the walkable street surfaces and touch controls in local Chrome."""
+"""Check walkable street surfaces and touch controls in local Chromium."""
 
+from argparse import ArgumentParser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -2101,14 +2102,45 @@ def check(browser, url, mobile):
         page.add_init_script(OBSERVE)
 
         def wait_for_view():
-            page.locator("#scene-loader").wait_for(state="hidden", timeout=90000)
+            page.wait_for_function("window.CampusLoading?.failed || (document.querySelector('#viewport')?.dataset.ready === 'true' && !CampusLoading.active)",
+                                   timeout=90000)
+            assert not page.evaluate("CampusLoading.failed"), page.locator("#scene-loader-message").inner_text()
+
+        def activate(control):
+            control.tap() if mobile else control.click()
+
+        def reveal_tools():
+            if page.evaluate("document.getElementById('scene-tools').hidden"):
+                activate(page.locator("#open-tools"))
+
+        def reveal_landmarks():
+            if page.evaluate("document.getElementById('landmark-tray').hidden"):
+                activate(page.locator("#landmark-trigger"))
+
+        def reveal_places():
+            if not page.evaluate("document.getElementById('places-panel').open"):
+                reveal_landmarks()
+                activate(page.locator("#open-places"))
+
+        def controls_are_separate(first, second):
+            return (first["x"] + first["width"] <= second["x"] or second["x"] + second["width"] <= first["x"] or
+                    first["y"] + first["height"] <= second["y"] or second["y"] + second["height"] <= first["y"])
 
         def select_stop(menu, stop):
+            reveal_tools()
             menu.select_option(stop)
             wait_for_view()
 
         def click_scene(control):
-            control.tap() if mobile else control.click()
+            surface = control.evaluate("""button => button.closest('#places-panel') ? 'places' :
+                button.matches('[data-walk-stop]') ? 'landmarks' : 'tools'""")
+            if surface == "places":
+                reveal_places()
+            elif surface == "landmarks":
+                reveal_landmarks()
+            else:
+                reveal_tools()
+            activate(control)
             wait_for_view()
 
         def visit(stop):
@@ -2117,6 +2149,7 @@ def check(browser, url, mobile):
             page.wait_for_function("""([id,previous]) => window.walkFrame?.frame>previous
                 && [...document.querySelectorAll('select')].some(select=>select.value===id)""",
                 arg=[stop, previous], timeout=90000)
+            wait_for_view()
 
         def step_forward():
             position = page.evaluate("walkFrame.camera.position.toArray()")
@@ -2136,6 +2169,8 @@ def check(browser, url, mobile):
 
         page.goto(url)
         page.wait_for_function("window.walkFrame?.scene.name==='北大门广场' && walkFrame.scene.environment", timeout=90000)
+        wait_for_view()
+        reveal_tools()
         assert page.locator("#walk-place").inner_text() == "北大门 · 峡尽天开"
         assert page.evaluate("!window.CampusWalkLandscape && !window.CampusStadiumStand")
         assert page.evaluate("!walkFrame.scene.getObjectByName('文思湖东端水面')")
@@ -2320,8 +2355,8 @@ def check(browser, url, mobile):
             assert {"大学生体育馆溪侧", "大学生体育馆 · 入场通道", "大学生体育馆 · 主馆场地"} <= set(gym_walk), gym_walk
         if mobile:
             selector = station.bounding_box()
-            controls = page.locator('[data-walk-move="forward"]').bounding_box()
-            assert selector["x"] >= 0 and selector["y"]+selector["height"] < controls["y"]
+            controls = page.locator(".walk-controls").bounding_box()
+            assert selector["x"] >= 0 and controls_are_separate(selector, controls)
             select_stop(station, "wensi-west-bank")
             before = page.evaluate("walkFrame.camera.position.z")
             for _ in range(8):
@@ -2472,12 +2507,12 @@ def check(browser, url, mobile):
             assert page.locator("#walk-place").inner_text() == "生材楼 · 校史照片廊"
             select_stop(south_station, "quay-bend")
             box = south_station.bounding_box()
-            assert box["x"] >= 0 and box["y"] + box["height"] < advance.bounding_box()["y"]
+            assert box["x"] >= 0 and controls_are_separate(box, page.locator(".walk-controls").bounding_box())
             before = page.evaluate("walkFrame.camera.position.toArray()")
             advance.tap()
             page.wait_for_function("p=>walkFrame.camera.position.distanceTo(new THREE.Vector3(...p))>.04", arg=before)
             click_scene(page.locator('[data-walk-stop="north-gate"]'))
-            click_scene(page.locator("#walk-exit"))
+            click_scene(page.locator("#overview"))
         else:
             forward = page.locator('[data-walk-move="forward"]')
             heights = set()
@@ -2511,7 +2546,7 @@ def check(browser, url, mobile):
             assert trail["southQuay"] and trail["southWingPassed"] and trail["climbed"] and trail["science"] and trail["backAtDoors"], trail
             assert trail["across"][0] < -34 and trail["atCourt"][0] > 70, trail
             assert trail["end"] == "大学路北段" and trail["far"][0] > 74, trail
-            page.keyboard.press("Escape")
+            click_scene(page.locator("#overview"))
         page.wait_for_function("""document.querySelector('#viewport').dataset.walk==='false'
             && document.querySelector('#poi-list [data-poi="north-gate"]').getAttribute('aria-pressed')==='true'""",
             timeout=90000)
@@ -2520,7 +2555,7 @@ def check(browser, url, mobile):
         assert page.locator("#viewport").get_attribute("data-walk") == "true"
         page.wait_for_function("walkFrame.scene.name==='北大门广场'")
         if not mobile:
-            click_scene(page.locator("#walk-exit"))
+            click_scene(page.locator("#overview"))
             click_scene(page.locator("#walk-view"))
             page.wait_for_function("walkFrame.scene.name==='北大门广场'")
         page.goto(url + "#north-gate")
@@ -2530,14 +2565,14 @@ def check(browser, url, mobile):
         for stop in ("north-avenue", *(key for key, _ in WENSI_STOPS), *(key for key, _ in AVENUE_STOPS)):
             page.goto(url + "#" + stop)
             page.wait_for_function("id=>document.querySelector('#gate-station').value===id && document.querySelector('#viewport').dataset.walk==='true'", arg=stop)
-            click_scene(page.locator("#walk-exit"))
+            click_scene(page.locator("#overview"))
             selected = "gymnasium" if stop in ("gym-front", "gym-entry", "gym-court") else "north-gate"
             assert page.locator(f'#poi-list [data-poi="{selected}"]').get_attribute("aria-pressed") == "true", stop
         for stop, title in HYDRO_STOPS:
             page.goto(url + "#" + stop)
             page.wait_for_function("id=>document.querySelector('#gate-station').value===id", arg=stop)
             assert page.locator("#walk-place").inner_text() == title
-            click_scene(page.locator("#walk-exit"))
+            click_scene(page.locator("#overview"))
             assert page.locator('#poi-list [data-poi="hydro"]').get_attribute("aria-pressed") == "true"
         page.goto(url + "#hydro-cores")
         page.wait_for_function("window.walkFrame?.scene.getObjectByName('水电楼与水电基石广场')")
@@ -2573,8 +2608,9 @@ def check(browser, url, mobile):
               return CampusSouthApproach.gateLocal(p.x,p.z)[1]>5.1 &&
                 Math.abs(p.y-1.66/1.86-CampusWalkLandscape.walkHeight(p.x,p.z))<.03;}""")
             assert page.locator("#walk-place").inner_text() == "三峡大学 · 南门外回望"
-            click_scene(page.locator("#walk-exit"))
+            click_scene(page.locator("#overview"))
             assert page.locator('#poi-list [data-poi="south-gate"]').get_attribute("aria-pressed") == "true"
+            reveal_places()
             click_scene(page.get_by_role("button", name="步行看南门", exact=True))
             assert page.locator("#south-station").input_value() == "south-gate"
             select_stop(page.locator("#south-station"), "south-gate-outbound")
@@ -2583,8 +2619,9 @@ def check(browser, url, mobile):
                 forward.tap()
             page.wait_for_function("p=>walkFrame.camera.position.z>p[2]+3.1", arg=start)
             select_stop(page.locator("#south-station"), "xiling-second-road")
-            click_scene(page.locator("#walk-exit"))
+            click_scene(page.locator("#overview"))
             assert page.locator('#poi-list [data-poi="xiling-second-road"]').get_attribute("aria-pressed") == "true"
+            reveal_places()
             click_scene(page.get_by_role("button", name="步行到西陵二路", exact=True))
             assert page.locator("#walk-place").inner_text() == "西陵二路 · 北侧人行道"
             for _ in range(7):
@@ -2594,6 +2631,7 @@ def check(browser, url, mobile):
         else:
             page.goto(url + "#bio-entry")
             page.wait_for_function("document.getElementById('walk-place').textContent==='生材楼 · 玻璃入口'")
+            wait_for_view()
             trail = page.evaluate(WALK_SOUTH_APPROACH)
             assert trail["returned"] and {title for _, title in [*SOUTH_GATE_STOPS, *XILING_STOPS]} <= set(trail["visited"]), trail
             for start, route, titles in [
@@ -2607,8 +2645,13 @@ def check(browser, url, mobile):
                 ("bio-shuttle-stop", "shuttle", {title for _, title in SHUTTLE_STOPS}),
                 ("south-avenue-junction", "west-second-gate", {title for _, title in WEST_GATE_STOPS}),
             ]:
-                page.goto(url + "#" + start)
-                page.wait_for_function("id=>[...document.querySelectorAll('select')].some(s=>s.value===id)", arg=start)
+                if page.evaluate("location.hash") == f"#{start}":
+                    # Re-enter the same start after the previous walk moved the camera away.
+                    page.reload(wait_until="domcontentloaded")
+                else:
+                    page.goto(url + "#" + start)
+                page.wait_for_function("id=>[...document.querySelectorAll('select')].some(s=>s.value===id)", arg=start,
+                                       timeout=90000)
                 wait_for_view()
                 visited = page.evaluate(WALK_POPULAR_ROUTE, route)
                 assert titles <= set(visited), visited
@@ -2616,12 +2659,16 @@ def check(browser, url, mobile):
 
 
 if __name__ == "__main__":
+    parser = ArgumentParser()
+    parser.add_argument("--channel", choices=("chrome", "msedge"), default="chrome")
+    channel = parser.parse_args().channel
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(StaticFiles, directory=SITE)) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         try:
             with sync_playwright() as play:
-                browser = play.chromium.launch(channel="chrome", args=["--enable-unsafe-swiftshader"])
+                browser = play.chromium.launch(channel=channel, args=["--enable-unsafe-swiftshader"])
                 check(browser, f"http://127.0.0.1:{server.server_port}/", mobile=False)
+                print("Desktop HTTP walkthrough passed", flush=True)
                 check(browser, (SITE / "index.html").as_uri(), mobile=True)
                 browser.close()
         finally:

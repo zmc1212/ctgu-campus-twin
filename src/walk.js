@@ -52,7 +52,7 @@
     scene.add(hills);
   }
 
-  function create(renderer, visitStop) {
+  function create(renderer, visitStop, onPlaceChange) {
     let landscape,libraryLobby,humanities,shuttle,xiling,connection;
     let springStops={},southStops={},northStops={};
     let dirty = true;
@@ -141,7 +141,6 @@
     const camera = new T.PerspectiveCamera(56, 1, 0.043, 950);
     camera.name = "步行视角";
     const canvas = renderer.domElement;
-    const hud = document.getElementById("walk-hud");
     const loadingPanel = document.getElementById("walk-loading");
     const loadingMessage = document.getElementById("walk-loading-message");
     const loadingProgress = document.getElementById("walk-progress");
@@ -157,7 +156,7 @@
     const southStations=document.getElementById("south-stations");
     const southSelect=document.getElementById("south-station");
     const stationSelect = document.getElementById("gate-station");
-    const stopButtons = [...hud.querySelectorAll("[data-walk-stop]")];
+    const stopButtons = [...document.querySelectorAll("#landmark-tray [data-walk-stop]")];
     const movementButtons = [...document.querySelectorAll("#viewport [data-walk-move]")];
     const keyDown = new Set();
     const held = new Map();
@@ -210,8 +209,10 @@
         "to-third": "到三楼后沿中庭走廊前往外文书架区和共享自习区",
         "from-third": "到二楼后可换乘下行扶梯回一楼",
       };
-      if (placeLabel) placeLabel.textContent = ride ? `图书馆 · ${ride.direction>0?"上行":"下行"}扶梯` : current.place;
+      const place = ride ? `图书馆 · ${ride.direction>0?"上行":"下行"}扶梯` : current.place;
+      if (placeLabel) placeLabel.textContent = place;
       if (hintLabel) hintLabel.textContent = ride ? rideHints[libraryFloor] : current.hint;
+      onPlaceChange?.(place, id);
       const section=current.section||(atGate?"north-gate":id);
       stopButtons.forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.walkStop===section)));
       southStations.hidden=atGate;
@@ -254,6 +255,7 @@
       mapLoad=null;
       loadingPanel.hidden=true;
       delete loadingPanel.dataset.blocking;
+      delete loadingPanel.dataset.failed;
     }
 
     const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
@@ -338,6 +340,7 @@
         loadingMessage.textContent="前方路段加载失败";
         loadingHint.hidden=loadingMeter.hidden=true;
         loadingRetry.hidden=false;
+        loadingPanel.dataset.failed="true";
         console.error(error);
       }
     }
@@ -585,8 +588,8 @@
 
     function isUsableKey(event) {
       const target = event.target;
-      return active && !event.ctrlKey && !event.metaKey && !event.altKey &&
-        !target.closest?.("input, textarea, select, [contenteditable], dialog") &&
+      return active && !window.CampusLoading.active && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        !target.closest?.("input, textarea, select, [contenteditable], dialog, .landmark-tray") &&
         !document.querySelector("dialog[open]");
     }
 
@@ -658,26 +661,6 @@
         selectStop(stop);
       });
     }
-    stopButtons.forEach((button) => {
-      const select = () => selectStop(button.dataset.walkStop);
-      let start;
-      button.addEventListener("touchstart", (event) => {
-        start = event.touches.length === 1 ? event.touches[0] : null;
-      }, { passive: true });
-      button.addEventListener("touchcancel", () => { start = null; });
-      // A tap immediately after panning the scene can lose its synthesized click.
-      button.addEventListener("touchend", (event) => {
-        const end = event.changedTouches[0];
-        if (start && start.identifier === end.identifier &&
-            Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) <= 9) {
-          event.preventDefault();
-          select();
-        }
-        start = null;
-      }, { passive: false });
-      button.addEventListener("click", select);
-    });
-
     function tick(time) {
       if(time-firstFrameAt>450) {
         if(atGate && camera.position.z> -25 && !gateRefining) {
@@ -758,7 +741,9 @@
 
     function photoDistance() {
       const span=Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.aspect;
-      const pullback=camera.aspect<.64?5.3:12;
+      const pullback=camera.aspect<.64
+        ? T.MathUtils.lerp(1.1,5.3,T.MathUtils.smoothstep(camera.aspect,.46,.64))
+        : 12;
       return northGate.photo.z+Math.min(pullback,12*Math.max(0,512/northGate.photo.focal/span-1));
     }
 
