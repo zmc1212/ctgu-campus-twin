@@ -7,7 +7,7 @@
   <title>三峡大学 · 数字孪生校园</title>
   <meta name="description" content="三峡大学宜昌校本部的展示级数字孪生场景，浏览校园地标、道路、水系与路线。">
   <link rel="icon" href="assets/interface/ctgu-mark.png" type="image/png">
-  <link rel="stylesheet" href="styles.css?v=atlas-2">
+  <link rel="stylesheet" href="styles.css?v=0ee80fce">
 </head>
 <body>
   <svg class="icon-definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -58,6 +58,7 @@
         <button id="overview" type="button" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#ui-map"/></svg>校园沙盘</button>
       </nav>
       <div class="topbar-right">
+        <a class="source-action flight-link" href="rain-flight.html">校园航拍</a>
         <button id="open-sources" class="source-action" type="button" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#ui-doc"/></svg>资料来源</button>
         <button id="close-tools" class="top-action" type="button" aria-label="收起工具"><svg class="ui-icon" aria-hidden="true"><use href="#ui-tools"/></svg><span>收起工具</span></button>
       </div>
@@ -94,14 +95,19 @@
             <div id="gate-station-options" class="tool-options" role="listbox" aria-label="北门沿线机位" hidden></div>
             <select id="gate-station" hidden>
               <option value="north-gate">门外校名石</option>
+              <option value="north-gate-walk-in" data-description="从西侧人行步道平视穿过门廊">沿西侧步道入校</option>
               <optgroup label="北大门外">
+                <option value="north-gate-portrait">校名石合影位</option>
+                <option value="north-gate-steps">校名石阶前近景</option>
                 <option value="north-gate-west-plaza">西侧树阵广场</option>
+                <option value="north-gate-shop-view">凝聚新天地全景</option>
                 <option value="north-gate-shops">凝聚新天地门前</option>
                 <option value="north-gate-shop-terrace">凝聚新天地临街露台</option>
                 <option value="huanghe-junction">黄河路口</option>
               </optgroup>
               <option value="north-gate-entry">北大门门翼通行口</option>
               <option value="north-avenue">大学路北段</option>
+              <option value="yunlin-crossing" data-description="从绿岛端头走过大学路与云林路交叉口">绿岛尽头 · 云林路口</option>
               <optgroup label="文思湖">
                 <option value="wensi-shore">东岸休息平台</option>
                 <option value="wensi-bridge">折桥上</option>
@@ -354,8 +360,8 @@
               </div>
             </div>
             <div class="filmstrip">
-              <button class="landmark" type="button" data-walk-stop="north-gate" aria-pressed="false"><span class="landmark-image"><img data-src="assets/interface/north-gate.webp" alt="" width="540" height="330" decoding="async"></span><span>北大门</span></button>
-              <button class="landmark" type="button" data-walk-stop="hydro" aria-pressed="false"><span class="landmark-image"><img data-src="assets/interface/hydro.webp" alt="" width="540" height="330" decoding="async"></span><span>水电楼</span></button>
+              <button class="landmark" type="button" data-walk-stop="north-gate" aria-pressed="false"><span class="landmark-image"><img data-src="assets/interface/north-gate.webp?v=fd3b47c1" alt="" width="540" height="330" decoding="async"></span><span>北大门</span></button>
+              <button class="landmark" type="button" data-walk-stop="hydro" aria-pressed="false"><span class="landmark-image"><img data-src="assets/interface/hydro.webp?v=3d3d4d48" alt="" width="540" height="330" decoding="async"></span><span>水电楼</span></button>
               <button class="landmark" type="button" data-walk-stop="square" aria-pressed="false"><span class="landmark-image"><img data-src="assets/interface/square.webp" alt="" width="540" height="330" decoding="async"></span><span>求索广场</span></button>
               <button class="landmark" type="button" data-walk-stop="library" aria-pressed="false"><span class="landmark-image"><img data-src="assets/interface/library.webp" alt="" width="540" height="330" decoding="async"></span><span>图书馆前</span></button>
               <button class="landmark" type="button" data-walk-stop="qiusuo-blossom" aria-pressed="false"><span class="landmark-image"><img data-src="assets/interface/qiusuo-blossom.webp" alt="" width="540" height="330" decoding="async"></span><span>求索溪桃花</span></button>
@@ -628,7 +634,7 @@
         <span class="source-num">39</span><span><strong>西陵二路口卫星影像</strong><small>东侧两段斑马线、停止线和南侧绿化转角</small></span><span class="source-arrow">↗</span>
       </a>
       <a href="https://www.ctdsb.net/c1673_202310/1913946.html" target="_blank" rel="noreferrer">
-        <span class="source-num">40</span><span><strong>2023 年水电基石广场落成实拍</strong><small>核对迁建后的坝基岩芯和水电楼外观</small></span><span class="source-arrow">↗</span>
+        <span class="source-num">40</span><span><strong>2023 年水电基石广场落成实拍</strong><small>10 月 2 日现场。正照可核对岩芯与水电楼门楣中轴，侧照可见四级直边石阶、深色石砖基座和横放岩芯的圆断面。</small></span><span class="source-arrow">↗</span>
       </a>
       <a href="https://www.cn3x.com.cn/article/202603/25/c873866.html" target="_blank" rel="noreferrer">
         <span class="source-num">41</span><span><strong>求索溪三月桃花实拍</strong><small>桃花颜色、低矮枝条与临水步道</small></span><span class="source-arrow">↗</span>
@@ -691,7 +697,7 @@
         <span class="source-num">60</span><span><strong>2018 年水电楼正门斜视旧照</strong><small>2018 年 3 月 13 日拍摄。用于核对红字、石框和窗带，Fxqf 摄影，CC BY-SA 4.0。</small></span><span class="source-arrow">↗</span>
       </a>
       <a href="https://commons.wikimedia.org/wiki/File:%E4%B8%89%E5%B3%A1%E5%A4%A7%E5%AD%A6%E6%B0%B4%E7%94%B5%E6%A5%BC.jpg" target="_blank" rel="noreferrer">
-        <span class="source-num">61</span><span><strong>2017 年水电楼正门正面旧照</strong><small>2017 年 5 月 23 日拍摄。用于核对门扇分格、门贴和门后可见的灯具，Fxqf 摄影，CC BY-SA 4.0。</small></span><span class="source-arrow">↗</span>
+        <span class="source-num">61</span><span><strong>2017 年水电楼正门正面旧照</strong><small>2017 年 5 月 23 日拍摄。可见门楣后的十排四联窗、门扇分格、门贴和门后灯具。Fxqf 摄影，CC BY-SA 4.0。</small></span><span class="source-arrow">↗</span>
       </a>
       <a href="https://www.bilibili.com/video/BV1voaRzyEMW/?t=21" target="_blank" rel="noreferrer">
         <span class="source-num">62</span><span><strong>三峡大学校园风光视频</strong><small>校方于 2025 年 9 月 8 日发布，约第 21 秒可见水电楼横窗和挑檐。拍摄日期未注明。</small></span><span class="source-arrow">↗</span>
@@ -739,7 +745,7 @@
         <span class="source-num">76</span><span><strong>水电楼正面 720° 航拍</strong><small>二胖的作品于 2022 年 10 月创建，拍摄日期未注明。正面可见塔冠、横窗和两翼，楼前仍为迁建前的草坪。</small></span><span class="source-arrow">↗</span>
       </a>
       <a href="https://www.720yun.com/vr/06aj5dsusn8" target="_blank" rel="noreferrer">
-        <span class="source-num">77</span><span><strong>水电基石广场与云林路 720° 航拍</strong><small>wtsrose 的七机位作品于 2024 年 9 月 2 日创建，拍摄日期未注明。从「电气科学楼」向西可看水电基石广场和两组斑马线。「北门」机位可核对黄河路折线过街带、凝聚新天地与国际学术交流中心的体量关系。另有中心体育场、欣苑公寓、欣苑 8 号楼、图书馆和沁苑运动场（机位标作「南苑体育场」）。</small></span><span class="source-arrow">↗</span>
+        <span class="source-num">77</span><span><strong>水电基石广场与云林路 720° 航拍</strong><small>wtsrose 的七机位作品于 2024 年 9 月 2 日创建，拍摄日期未注明。从「电气科学楼」向西可看广场铺地的圆角、两侧车道与停车带，以及云林路的两组斑马线。「北门」机位可核对黄河路折线过街带、凝聚新天地与国际学术交流中心的体量关系。另有中心体育场、欣苑公寓、欣苑 8 号楼、图书馆和沁苑运动场（机位标作「南苑体育场」）。</small></span><span class="source-arrow">↗</span>
       </a>
       <a href="https://xyh.univs.cn/a/xyh_xyh_sxdx/260430/2039851.shtml?source=xyh" target="_blank" rel="noreferrer">
         <span class="source-num">78</span><span><strong>2026 年校方刊出的两栋水电建筑实拍</strong><small>4 月 30 日发布，照片拍摄日期未注明。可核对水电楼塔冠和两栋楼的体量关系，以及水科学楼深浅相间的竖窗。</small></span><span class="source-arrow">↗</span>
@@ -760,24 +766,35 @@
     <div class="dialog-note"><span class="note-mark">i</span>资料最后核对时间：2026 年 11 月。页面用于校园空间展示与交互演示。</div>
   </dialog>
 
+  <nav id="flight-controller" aria-label="校园航拍播放控制" hidden>
+    <button type="button" data-flight-play>播放</button>
+    <input type="range" min="0" max="15" step=".01" value="0" aria-label="航拍进度（秒）">
+    <button type="button" data-flight-light>切到雨夜</button>
+    <a href="rain-flight.html">返回影片</a>
+  </nav>
   <script defer src="vendor/three.min.js?v=d21f0a6e"></script>
   <script defer src="vendor/OrbitControls.js"></script>
-  <script defer src="src/scene-assets.js?v=dd78c572"></script>
-  <script defer src="data/campus.js?v=9a40cfab"></script>
+  <script defer src="src/scene-assets.js?v=c02ba38f"></script>
+  <script defer src="data/campus.js?v=42aba3d1"></script>
   <script defer src="data/elevation.js?v=7b125765"></script>
-  <script defer src="src/model.js?v=c606eac4"></script>
-  <script defer src="src/campus-geometry.js?v=a7b71874"></script>
-  <script defer src="src/walk-scenery.js?v=e2b706e8"></script>
-  <script defer src="src/north-approach-ground.js?v=cd3f5e85"></script>
-  <script defer src="data/north-gate-initial.js?v=67a22f55"></script>
-  <script defer src="src/gate-occlusion.js?v=4dedaed3"></script>
-  <script defer src="src/north-gate-frontages.js?v=ce35439a"></script>
-  <script defer src="src/north-gate-street.js?v=539b1383"></script>
-  <script defer src="src/walk-planting.js?v=aed7cd97"></script>
-  <script defer src="src/north-gate.js?v=97abcb2a"></script>
-  <script defer src="src/walk-reflections.js?v=e78499ac"></script>
-  <script defer src="src/walk.js?v=45b89a95"></script>
-  <script defer src="src/app.js?v=atlas-2"></script>
+  <script defer src="src/model.js?v=509ce8c5"></script>
+  <script defer src="src/campus-geometry.js?v=9dec66f5"></script>
+  <script defer src="src/walk-scenery.js?v=8a861ab6"></script>
+  <script defer src="src/north-approach-ground.js?v=976e66fc"></script>
+  <script defer src="data/north-gate-initial.js?v=ec9fd580"></script>
+  <script defer src="data/north-gate-paving.js?v=b06ce293"></script>
+  <script defer src="data/north-gate-foliage.js?v=121dcb2c"></script>
+  <script defer src="data/north-gate-wing.js?v=9e15ef38"></script>
+  <script defer src="src/gate-occlusion.js?v=3a7b9196"></script>
+  <script defer src="src/ningju-frontage.js?v=77befde5"></script>
+  <script defer src="src/north-gate-frontages.js?v=ebd44378"></script>
+  <script defer src="src/north-gate-street.js?v=88d635a5"></script>
+  <script defer src="src/walk-planting.js?v=0c360694"></script>
+  <script defer src="src/gate-topiary.js?v=3f5bd056"></script>
+  <script defer src="src/north-gate.js?v=b4961a70"></script>
+  <script defer src="src/walk-reflections.js?v=53cd3b4f"></script>
+  <script defer src="src/walk.js?v=d2f0703a"></script>
+  <script defer src="src/app.js?v=f27c42f0"></script>
   <script>
     // This runs before the deferred scripts, including when opened from disk.
     (() => {

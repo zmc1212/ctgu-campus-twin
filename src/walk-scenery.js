@@ -160,10 +160,10 @@
     });
     const woodLod=[];
     finishBeams(scene,woodLod);
-    return {trunks:planted.trunks,updateDetail(x,z,smooth){
-      planted.updateDetail(x,z,smooth);
+    return {trunks:planted.trunks,updateDetail(x,z,smooth,software){
+      planted.updateDetail(x,z,smooth,software);
       for(const {mesh,count,thinned} of woodLod){
-        const far=smooth && window.CampusWalkPlanting.distantTile(mesh.geometry.boundingSphere,x,z,mesh.count!==count);
+        const far=smooth && (software || window.CampusWalkPlanting.distantTile(mesh.geometry.boundingSphere,x,z,mesh.count!==count));
         mesh.count=far?thinned:count;mesh.castShadow=!far;
       }
     }};
@@ -185,9 +185,13 @@
         const promise = new Promise((resolve, reject) => {
           loader.load(url, image => {
             if (requests.get(name)?.url === url) {
-              // The materials keep the same texture when higher resolution arrives.
-              maps[name].image = image;
-              maps[name].needsUpdate = true;
+              const texture = maps[name], oldImage = texture.image;
+              // WebGL2 storage has fixed dimensions. Keep material references and reallocate on resize.
+              if (oldImage && (oldImage.width !== image.width || oldImage.height !== image.height)) {
+                texture.dispose();
+              }
+              texture.image = image;
+              texture.needsUpdate = true;
             }
             resolve();
           }, undefined, () => reject(new Error(`无法读取贴图 ${name}`)));
@@ -220,11 +224,12 @@
     return true;
   }
 
-  async function preparePrograms(renderer, scene, camera, current) {
+  async function preparePrograms(renderer, scene, camera, current, warmReflections = false) {
     const objects = [];
     scene.traverseVisible(object => { if (renderable(object)) objects.push(object); });
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-    const reflect=objects.some(object=>object.userData.walkReflection?.(camera));
+    const reflect=!camera.userData.softwareWalk && objects.some(object=>
+      warmReflections?object.userData.walkReflection:object.userData.walkReflection?.(camera));
     for (const linearOutput of reflect ? [false,true] : [false]) {
       if (!current()) return;
       const warmup = renderer.prelinkPrograms?.(scene,camera,linearOutput);
@@ -252,18 +257,22 @@
     let streaming = yield nextFrame;
     if (streaming) {
       let reflections = objects.some(object=>object.userData.walkReflection);
+      const previousObjects=[];
       scene.traverseVisible(object => {
         if (object.userData.walkReflection) reflections = true;
-        if (newLights && renderable(object)) objects.push(object);
+        if(renderable(object))previousObjects.push(object);
       });
+      if(newLights)objects.push(...previousObjects);
       // Capture the new lighting state without exposing it to ordinary frames before it is ready.
       parent.add(group);
-      const warmups = (reflections ? [false,true] : [false])
+      const warmups = (reflections && !camera.userData.softwareWalk ? [false,true] : [false])
         .map(linearOutput=>renderer.prelinkPrograms?.(scene,camera,linearOutput));
       group.removeFromParent();
-      for (const warmup of warmups) {
+      for (const [i,warmup] of warmups.entries()) {
         if (!streaming || !warmup) break;
-        streaming = yield* prelinkObjects(warmup,objects,nextFrame);
+        // A newly visible lake also reflects the already loaded gate and shopfronts.
+        const visible=i===1 && !newLights?objects.concat(previousObjects):objects;
+        streaming = yield* prelinkObjects(warmup,visible,nextFrame);
       }
     }
     parent.add(group);

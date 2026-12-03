@@ -1033,11 +1033,25 @@
     loading.stage("正在初始化三维引擎");
     await afterPaint();
     buildUI();
+    const rendering={antialias:true,alpha:true,powerPreference:"high-performance"};
     try {
-      renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+      renderer = new T.WebGLRenderer(rendering);
     } catch {
       loading.fail("无法启动三维场景。请重新加载，或使用支持 WebGL 的浏览器。");
       return;
+    }
+    const gl=renderer.getContext(),info=gl.getExtension("WEBGL_debug_renderer_info");
+    const softwareRenderer=Boolean(info && /swiftshader|llvmpipe|lavapipe|\bwarp\b|basic render driver|software rasterizer/i
+      .test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
+    if(softwareRenderer && gl.getContextAttributes()?.antialias) {
+      // Multisampling is fixed when creating the WebGL context and is expensive in software.
+      let simplerRenderer;
+      try { simplerRenderer=new T.WebGLRenderer({...rendering,antialias:false}); } catch {}
+      if(simplerRenderer) {
+        renderer.dispose();
+        renderer.forceContextLoss();
+        renderer=simplerRenderer;
+      }
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
     renderer.outputEncoding = T.sRGBEncoding;
@@ -1070,7 +1084,7 @@
       minimapDirty = true;
     });
 
-    walk = window.CampusWalk.create(renderer, enterWalkAt, updateWalkHeading);
+    walk = window.CampusWalk.create(renderer, enterWalkAt, updateWalkHeading, softwareRenderer);
     setupToolOptions();
     moveCamera(boundsCenter, overviewOffset, 1, false);
     resize();
@@ -1078,7 +1092,9 @@
     observer.observe(viewport);
     connectPick();
     const walkStopFromHash = () => location.hash.slice(1);
-    const requestedStop = walkStopFromHash() || "north-gate";
+    const flightMode = new URLSearchParams(location.search).get("flight");
+    const filming = flightMode === "day" || flightMode === "rain";
+    const requestedStop = filming ? "north-avenue" : (walkStopFromHash() || "north-gate");
     if (window.CampusWalk.needsCampus(requestedStop)) {
       loading.stage("正在加载校内漫游", false, stationNames.get(requestedStop));
     }
@@ -1089,6 +1105,17 @@
     await afterPaint();
     await walk.prepareStop(initialStop, () => true, loading.stage);
     showWalkAt(initialStop);
+    if (filming) {
+      loading.stage("正在准备校园航拍");
+      observer.disconnect();
+      walk.setActive(false);
+      await window.loadCampusAsset("src/north-rain-flight.js?v=8691353a");
+      const flight = await walk.createRainFlight(flightMode,loading.stage);
+      await flight.mount();
+      viewport.dataset.ready = "true";
+      loading.ready();
+      return;
+    }
     await drawPreparedScene(() => true);
     if (renderer.getContext().isContextLost()) throw new Error("WebGL context lost before the first campus frame");
     window.addEventListener("hashchange",()=>{const stop=walkStopFromHash();if(stop) enterWalkAt(stop);});

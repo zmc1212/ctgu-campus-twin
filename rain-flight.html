@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#10171b">
+  <link rel="icon" href="assets/interface/ctgu-mark.png" type="image/png">
+  <title>校园航拍 · 三峡大学</title>
+  <style>
+    * { box-sizing: border-box; }
+    html { color-scheme: dark; }
+    body { margin: 0; background: #10171b; color: #f1eee6; font: 15px/1.5 system-ui, "Microsoft YaHei", sans-serif; }
+    main { width: min(1200px, calc(100% - 9vw)); margin: 0 auto; padding-bottom: 22px; }
+    nav, header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+    nav { padding: 8px 0; border-bottom: 1px solid #3a4549; }
+    nav a { color: #d8dad8; text-decoration: none; padding: 12px 0; }
+    nav a:hover, nav a:focus-visible { color: #f8d6a8; text-decoration: underline; text-underline-offset: .3em; }
+    header { align-items: center; margin: clamp(20px, 4vh, 42px) 0 clamp(12px, 2.3vh, 24px); }
+    h1 { margin: 0; font-size: clamp(24px, 3.25vw, 46px); font-weight: 550; letter-spacing: .04em; }
+    p { margin: 0; color: #bbc3c3; }
+    video { display: block; width: 100%; max-height: 78vh; aspect-ratio: 16 / 9; background: #080c0e; object-fit: contain; }
+    #flight-light { flex: none; min-height: 44px; padding: 0 16px; color: #f4dfbe; font: inherit; background: #1b272b; border: 1px solid #67716d; border-radius: 5px; cursor: pointer; }
+    #flight-light:hover, #flight-light:focus-visible { border-color: #edce9f; background: #293337; }
+    #film-status { margin: 8px 0 0; }
+    @media (max-width: 650px) { header { gap: 10px; } header p { font-size: 12px; } #flight-light { padding: 0 11px; } }
+    @media (orientation: landscape) and (max-height: 520px) {
+      main { width: 100%; } nav, header { padding: 0 12px; margin: 0; } h1 { font-size: 18px; } video { max-height: 78vh; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <nav aria-label="校园场景"><a href="index.html#north-gate">← 校园漫游</a><a id="live-link" href="index.html?flight=day">实时三维 ↗</a></nav>
+    <header>
+      <div><h1>三峡大学 · 校园航拍</h1><p>北门 · 大学路 · 水电楼 · 中心体育场 · 图书馆 · 文思湖</p></div>
+      <button id="flight-light" type="button" data-src="assets/films/north-rain.mp4?v=d1f51651" data-poster="assets/films/north-rain.jpg?v=595aff46" hidden>切到雨夜</button>
+    </header>
+    <video controls playsinline preload="none" poster="assets/films/north-day.jpg?v=d711d323" aria-label="三峡大学白天航拍">
+      <source src="assets/films/north-day.mp4?v=9f428feb" type="video/mp4">
+      <a href="assets/films/north-day.mp4?v=9f428feb">播放白天航拍影片</a>
+    </video>
+    <p id="film-status" role="status" hidden>正在载入影片…</p>
+  </main>
+  <script>
+    (() => {
+      const day = document.querySelector("video"), night = day.cloneNode(false);
+      const button = document.getElementById("flight-light"), live = document.getElementById("live-link");
+      const status = document.getElementById("film-status");
+      night.poster = button.dataset.poster;
+      night.setAttribute("aria-label", "三峡大学雨夜航拍");
+      const editions = {
+        day: { video: day, src: day.querySelector("source").src },
+        rain: { video: night, src: button.dataset.src },
+      };
+      let active = new URLSearchParams(location.search).get("flight") === "rain" ? "rain" : "day";
+      let wanted = active, revision = 0;
+      if (active === "rain") day.replaceWith(night);
+
+      async function mediaURL(source) {
+        if (/^https?:$/.test(location.protocol)) {
+          try {
+            const headers = await fetch(source, { method: "HEAD" });
+            // Simple local servers can expose a zero-length native seek range.
+            if (headers.ok && !/\bbytes\b/i.test(headers.headers.get("Accept-Ranges") || "")) {
+              const response = await fetch(source);
+              if (response.ok) return URL.createObjectURL(await response.blob());
+            }
+          } catch { /* Native playback also works on hosts that reject HEAD. */ }
+        }
+        return source;
+      }
+
+      function prepare(edition) {
+        if (edition.ready) return edition.ready;
+        const { video, src } = edition;
+        edition.ready = mediaURL(src).then(url => new Promise((resolve, reject) => {
+          const abort = new AbortController(), options = { signal: abort.signal, once: true };
+          video.addEventListener("loadedmetadata", () => { abort.abort(); resolve(); }, options);
+          video.addEventListener("error", () => {
+            abort.abort();
+            if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+            reject(new Error("无法载入影片"));
+          }, options);
+          video.preload = "metadata"; video.src = url; video.load();
+        })).catch(error => { edition.ready = null; throw error; });
+        return edition.ready;
+      }
+      function sync() {
+        button.hidden = false;
+        button.textContent = wanted === "day" ? "切到雨夜" : "切到白天";
+        document.querySelector("main").dataset.mode = active;
+        live.href = "index.html?flight=" + active;
+      }
+      async function select(next) {
+        const ticket = ++revision;
+        wanted = next; sync();
+        status.hidden = true;
+        const notice = setTimeout(() => {
+          if (ticket === revision) { status.textContent = "正在载入影片…"; status.hidden = false; }
+        }, 500);
+        try {
+          await prepare(editions[next]);
+          if (ticket !== revision || active === next) return;
+          const previous = editions[active].video, incoming = editions[next].video;
+          const playing = !previous.paused && !previous.ended;
+          incoming.currentTime = previous.ended ? incoming.duration : Math.min(previous.currentTime, incoming.duration);
+          incoming.playbackRate = previous.playbackRate;
+          incoming.muted = previous.muted; incoming.volume = previous.volume;
+          previous.pause(); previous.replaceWith(incoming);
+          active = next; sync();
+          if (playing) await incoming.play().catch(() => {});
+        } catch {
+          if (ticket !== revision) return;
+          wanted = active; sync();
+          status.textContent = "影片载入失败，请重试或打开实时三维。";
+          status.hidden = false;
+          return;
+        } finally {
+          clearTimeout(notice);
+          if (ticket === revision && wanted === active && status.textContent === "正在载入影片…") status.hidden = true;
+        }
+      }
+      button.addEventListener("click", () => select(wanted === "day" ? "rain" : "day"));
+      select(active);
+    })();
+  </script>
+</body>
+</html>

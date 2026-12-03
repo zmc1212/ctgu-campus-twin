@@ -108,17 +108,17 @@
     const leaf=new T.MeshLambertMaterial({color:0xf0f0dc,vertexColors:true,side:T.DoubleSide});
     const tint=new T.Color();
     const twoLevels=[false,true].map(far=>[0,1,2].map(i=>sprayGeometry(1697+i,far)));
+    const willows=[];
     for(const {center,sprays} of crowns) {
       const tree=new T.LOD(); tree.position.copy(center);group.add(tree);
+      willows.push(tree);
+      const local=new T.Matrix4().makeTranslation(-center.x,-center.y,-center.z);
       for(const [level,geometries] of twoLevels.entries()){
         const canopy=new T.Group();
         for(const [i,list] of sprays.entries()){
-          const g=geometries[i],mesh=new T.InstancedMesh(g,leaf,list.length);
-          const local=new T.Matrix4().makeTranslation(-center.x,-center.y,-center.z),matrix=new T.Matrix4();
-          list.forEach(([world,v],j)=>{
-            mesh.setMatrixAt(j,matrix.multiplyMatrices(local,world));
-            mesh.setColorAt(j,tint.setRGB(v,v,v*.96));
-          });
+          const matrices=list.map(([world])=>new T.Matrix4().multiplyMatrices(local,world));
+          const mesh=window.CampusGeometry.instances(geometries[i],leaf,matrices);
+          list.forEach(([,v],j)=>mesh.setColorAt(j,tint.setRGB(v,v,v*.96)));
           mesh.name="东岸垂柳叶梢";mesh.receiveShadow=true;mesh.castShadow=true;canopy.add(mesh);
         }
         tree.addLevel(canopy,level===0?0:23);
@@ -197,7 +197,9 @@
     petalsGeometry.setAttribute("color",new T.Float32BufferAttribute(petalColors,3));petalsGeometry.setIndex(petalFaces);petalsGeometry.computeVertexNormals();
     const petals=new T.Mesh(petalsGeometry,new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true}));
     petals.name="花树下零散的落瓣";petals.receiveShadow=true;group.add(petals);
-    return {setSpring(active){
+    return {updateDetail(software){
+      for(const tree of willows)tree.levels[1].distance=software?.01:23;
+    },setSpring(active){
       for(const {mat,green,bloom} of blossomMats)mat.map=active?bloom:green;
       petals.visible=active;
     }};

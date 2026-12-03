@@ -394,17 +394,17 @@
         yield* checkpoint();
       }
     }
-    function updateDetail(x,z,smooth) {
+    function updateDetail(x,z,smooth,software) {
       for(const {mesh,fine,coarse,count,thinned,casts} of canopyLod){
-        const far=smooth && distantTile(fine.boundingSphere,x,z,mesh.geometry===coarse);
+        const far=smooth && (software || distantTile(fine.boundingSphere,x,z,mesh.geometry===coarse));
         const next=far?coarse:fine;
         if(mesh.geometry===next)continue;
         mesh.geometry=next;mesh.count=far?thinned:count;mesh.castShadow=casts && !far;
       }
     }
     if (env.trees) {
-      for (const [x,z,h,r,kind="broadleaf"] of env.trees) {
-        tree(x,z,h,r,kind);
+      for (const [x,z,h,r,kind="broadleaf",lean] of env.trees) {
+        tree(x,z,h,r,kind,lean,Boolean(lean));
         yield* checkpoint();
       }
       yield* finishCanopies();
@@ -820,7 +820,10 @@
     yield* checkpoint();
     const fall=atlas.ginkgo.map;
     let springLeaf;
-    return {...groundCover(rng,texture),courtyardWood,updateDetail,setBlossoms(active){peaches.visible=Boolean(active);},
+    return {...groundCover(rng,texture),courtyardWood,updateDetail(x,z,smooth,software){
+      updateDetail(x,z,smooth,software);
+      creekTrees.updateDetail(software);
+    },setBlossoms(active){peaches.visible=Boolean(active);},
       setSpring(active) {
       if(active && !springLeaf) springLeaf=texture(branchImage("greenGinkgo",makeRandom(1358)),2);
       atlas.ginkgo.map=active?springLeaf:fall;

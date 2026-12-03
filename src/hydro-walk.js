@@ -27,50 +27,59 @@
   }
 
   function create({local,plan,grade}){
-    const [bx,bz]=[663.0,373.3],front=367.73,storey=1.565,groundBand=.96;
+    const {x:bx,y:bz}=campus.buildings.find(building=>building.id==="hydro");
+    const front=bz-5.57,storey=1.565,groundBand=.96;
     const [rx,rz]=campus.hydroCourt;
     const origin=local(bx,bz),east=local(bx+1,bz),yaw=Math.atan2(origin[1]-east[1],east[0]-origin[0]);
     const level=(x,z)=>grade(z)+.064;
-    const surroundings=window.CampusHydroSurroundings.create({local,plan,level});
+    const frontRoad={west:647.2,east:710.6,north:362.04,south:364.875};
+    const surroundings=window.CampusHydroSurroundings.create({local,plan,level,frontRoad});
     const northY=level(...local(bx,front)),upperWindowY=northY+groundBand+storey;
-    const court=window.CampusHydroCourt.create(campus.hydroCourt,local,level,yaw);
-    const pathHeight=(x,z)=>level(x,z)-.049*smoothstep(plan(x,z)[0],703.4,707);
-    const path=makeCorridor(campus.roads.find(road=>road.id==="hydro-approach").points.map(p=>local(...p)),pathHeight,.48);
-    const pathHalf=1.23;
+    const court=window.CampusHydroCourt.create(campus.hydroCourt,local,surroundings.courtLevel,yaw);
+    const pathHeight=(x,z)=>{
+      const [u]=plan(x,z);
+      const outside=level(x,z)-.049*smoothstep(u,703.4,707);
+      return lerp(surroundings.frontageTop(u),outside,smoothstep(u,669.24,672.0));
+    };
+    const approach=campus.roads.find(road=>road.id==="hydro-approach").points;
+    const path=makeCorridor(approach.map(p=>local(...p)),pathHeight,.48);
+    const pathHalf=p=>lerp(.30,1.23,smoothstep(path.length-p.s,0,2.45));
     const porch={front:front-2.84,half:9.23};
     const steps=4,run=.43,rise=.089,stairNorth=porch.front-steps*run;
     const porchBase=level(...local(bx,stairNorth));
     const stairHeight=count=>porchBase+.038+count*rise;
     const interior=window.CampusHydroInterior.create({bx,front,floor:stairHeight(steps),storey,windowY:upperWindowY,local,yaw});
-    const apronLevel=(x,z,v)=>lerp(level(x,z),porchBase,smoothstep(v,362.04,stairNorth));
     const columns=[-8.07,-5.14,5.14,8.07],columnZ=porch.front+.62;
     const within=(x,y,x0,x1,y0,y1)=>x>x0 && x<x1 && y>y0 && y<y1;
-    const frontRoad={west:647.2,east:710.6,north:361.325,south:364.875};
     const frontRoadHeight=(x,z)=>level(x,z)-.022;
-    const platform=(x,y)=>within(x,y,649.2,667.2,347.18,362.04) || within(x,y,652.1,674.1,360.6,stairNorth+.004);
+    const apronStart=stairNorth-.42;
+    const apronLevel=(x,z,v)=>lerp(frontRoadHeight(x,z),stairHeight(0),smoothstep(v,apronStart,stairNorth));
+    const platform=(x,y)=>within(x,y,bx-porch.half,bx+porch.half,apronStart,stairNorth+.004);
     function height(x,z,margin=0){
       const [u,v]=plan(x,z);
       const roomFloor=interior.height(u,v);
       if(roomFloor!==null)return roomFloor;
       if(!within(u,v,646,729,331,369))return surroundings.floor(x,z,u,v,margin);
-      const stoneLift=court.lift(u,v);
-      if(stoneLift!==null)return level(x,z)+stoneLift;
+      const stepsHeight=court.height(u,v);
+      if(stepsHeight!==null)return stepsHeight;
       if(within(u,v,bx-porch.half+margin,bx+porch.half-margin,stairNorth,front)) {
         const count=T.MathUtils.clamp(Math.floor((v-stairNorth)/run)+1,1,steps);
         return stairHeight(count);
       }
-      if(platform(u,v))return apronLevel(x,z,v)+.038;
+      if(platform(u,v))return apronLevel(x,z,v);
+      const frontage=surroundings.floor(x,z,u,v,margin);
+      if(frontage!==null)return frontage;
       const p=path.nearest(x,z);
-      if(p && Math.abs(p.d)<pathHalf-margin)return pathHeight(x,z);
-      if(within(u,v,frontRoad.west+margin,frontRoad.east-margin,frontRoad.north+margin,frontRoad.south-margin))
+      if(p && Math.abs(p.d)<pathHalf(p)-margin)return pathHeight(x,z);
+      if(u>=frontRoad.west && u<=frontRoad.east-margin && v>frontRoad.north+margin && v<frontRoad.south-margin)
         return frontRoadHeight(x,z);
-      return surroundings.floor(x,z,u,v,margin);
+      return null;
     }
     function canWalk(x,z){
       const [u,v]=plan(x,z);
-      if(court.blocked(u,v))return false;
+      if(court.blocked(u,v) || surroundings.blocked(u,v))return false;
       if(Math.abs(v-columnZ)<.52 && columns.some(offset=>Math.abs(u-bx-offset)<.58))return false;
-      if(within(u,v,630.1,698,interior.gateStart,383.8))return interior.canWalk(u,v);
+      if(within(u,v,bx-35.95,bx+35.95,interior.gateStart,383.8))return interior.canWalk(u,v);
       return height(x,z,.073)!==null?true:null;
     }
     function region(x,z){
@@ -87,7 +96,7 @@
     function ground(x,z,prior){
       const [u,v]=plan(x,z);
       let floor=surroundings.ground(x,z,u,v,prior);
-      if(!within(u,v,625,733,329,391))return floor;
+      if(!within(u,v,bx-38,733,329,391))return floor;
       const d=path.nearest(x,z)?.error;
       if(d!=null)floor=Math.min(floor,lerp(level(x,z)-.11,floor,smoothstep(Math.sqrt(d),1.72,4.3)));
       if(platform(u,v) || within(u,v,frontRoad.west-.96,frontRoad.east+.96,frontRoad.north-.84,frontRoad.south+.84) ||
@@ -95,26 +104,25 @@
         floor=Math.min(floor,level(x,z)-.086);
       return floor;
     }
-    function stop(p,q,place,hint,aim){
+    function stop(p,q,place,hint,aim,datum=level){
       const [x,z]=local(...p),[a,b]=local(...q);
-      return {x,z,look:[a,level(a,b)+aim,b],place,hint,section:"hydro"};
+      return {x,z,look:[a,datum(a,b)+aim,b],place,hint,section:"hydro"};
     }
     const stops={
       "hydro-approach":stop([702,358.87],[669,361.2],"水电楼 · 楼前林荫路",
         "沿人行道走向水电基石广场，可绕到水电楼正门",1.24),
-      hydro:stop([655,337.4],[662.6,367.3],"水电楼 · 水电基石广场",
+      hydro:stop([rx,332.9],[bx,front],"水电楼 · 水电基石广场",
         "沿铺装走近四块岩芯，转身到车行口两侧的人行道可过云林路",11.8),
       "hydro-cores":stop([rx-.45,rz-4.17],[rx+.03,rz],"水电基石广场 · 岩芯近看",
-        "四块岩芯来自葛洲坝和三峡工程坝基，可沿圆台走到侧面观察断面与层纹",1.22),
-      "hydro-entry":stop([662.27,354.85],[interior.entranceX,368.22],"水电楼 · 正门外",
-        "沿石阶走上柱廊，从正门右手边开启的玻璃门进入一楼",3.57),
-      "hydro-porch":stop([670.28,366.11],[661.5,366.88],"水电楼 · 檐下柱廊",
+        "四块岩芯来自葛洲坝和三峡工程坝基，可沿方形石阶绕到侧面看横放岩芯的断面",1.00,surroundings.courtLevel),
+      "hydro-entry":stop([bx-.73,358.77],[interior.entranceX,368.22],"水电楼 · 正门外",
+        "沿花池之间的横阶上到院路，再登正门踏步进入水电楼",2.42),
+      "hydro-porch":stop([bx+7.28,366.11],[bx-1.50,366.88],"水电楼 · 檐下柱廊",
         "沿柱廊走到开启的玻璃门，从门洞进入一楼门厅",1.49),
       ...interior.stops,
     };
-    const trees=[[646,345,6.8,2.97],[645,355.1,5.75,2.6],[648.0,360.7,5.9,2.73],
-      [668.6,346.8,7.1,2.95],[674.8,356.1,6.65,2.77],[689.0,355.45,6.6,2.75],
-      [700.4,354.2,6.42,2.83],[643.7,367.15,5.44,2.61],[681.85,368.25,5.38,2.50],
+    const trees=[[646,345,6.8,2.97],[670.9,345.1,7.1,2.95],
+      [bx-19.3,367.15,5.44,2.61],[bx+18.85,368.25,5.38,2.50],
     ].map(([x,z,h,r])=>[...local(x,z),h,r,"broadleaf"]);
     const material=(name,color,map)=>new T.MeshStandardMaterial({name,color,map,roughness:.85,side:T.DoubleSide});
 
@@ -124,7 +132,7 @@
       const stair=material("水电楼前浅灰踏步",0x9c9d91,maps.slabs);
       const road=material("水电楼车行侧深灰铺面",0x757771,maps.quay);
       surroundings.build(group,road,stone,asphalt);
-      strip(group,"水电楼前连续人行道",path.samples,()=>-pathHalf,()=>pathHalf,(_row,_d,_side,x,z)=>pathHeight(x,z),stone);
+      strip(group,"水电楼前连续人行道",path.samples,p=>-pathHalf(p),pathHalf,(_row,_d,_side,x,z)=>pathHeight(x,z),stone);
       function paved(name,u,v,w,d,mat,height,flat=false) {
         const geometry=new T.PlaneGeometry(w,d,flat?1:Math.ceil(w/.68),flat?1:Math.ceil(d/.36));
         geometry.rotateX(-Math.PI/2);
@@ -138,10 +146,7 @@
       }
       paved("水电楼前车道",(frontRoad.west+frontRoad.east)/2,(frontRoad.north+frontRoad.south)/2,
         frontRoad.east-frontRoad.west,frontRoad.south-frontRoad.north,asphalt,frontRoadHeight);
-      paved("水电基石广场石板",658.2,354.61,18.0,14.86,stone,(x,z)=>level(x,z)+.038);
-      paved("水电楼正门外侧补宽铺面",670.65,361.32,6.9,1.44,stone,(x,z)=>level(x,z)+.038);
-      paved("水电楼正门前平台",663.1,(362.04+stairNorth)/2,22,stairNorth-362.04,stone,
-        (x,z,v)=>apronLevel(x,z,v)+.038);
+      paved("水电楼正门前平台",bx,(apronStart+stairNorth)/2,porch.half*2,stairNorth-apronStart,stone,apronLevel);
       for(let i=0;i<steps;i++)
         paved("水电楼正门踏步面",bx,stairNorth+(i+.5)*run,porch.half*2,run,stair,()=>stairHeight(i+1),true);
       paved("水电楼一层檐下平台",bx,(porch.front+front)/2,porch.half*2,front-porch.front,stair,()=>stairHeight(steps),true);
@@ -163,6 +168,30 @@
         metalness:.18,transparent:true,opacity:.30,depthWrite:false});
       const ac=material("空调外机米白外壳",0xa9a392,null),fans=material("外机圆形通风网",0x505555,null);
       const fan=new T.CylinderGeometry(1,1,1,16);fan.rotateX(Math.PI/2);
+      // Four separate window bays sit between the two full-height ribs. The three short
+      // concrete piers have pointed ends at each floor, visible in the frontal photographs.
+      const pier=new T.Shape();
+      pier.moveTo(0,.78);pier.lineTo(.35,.59);pier.lineTo(.35,-.60);
+      pier.lineTo(0,-.78);pier.lineTo(-.35,-.60);pier.lineTo(-.35,.59);pier.closePath();
+      const pierGeometry=new T.ExtrudeGeometry(pier,{depth:.11,bevelEnabled:false});
+      const pierStone=weathered(material("水电楼正面中央窗间短柱",0xcac7ba,null),.85);
+      // The frontal photograph resolves ten rows of four windows above the entrance.
+      const firstCentralBand=groundBand+2*storey,centralRows=10;
+      const facadePitch=(21.88-firstCentralBand)/(centralRows-1);
+      function centralWindows(lo,hi,y,f) {
+        const pitch=(hi-lo)/4,ys=facadePitch/storey;
+        for(let j=0;j<4;j++) {
+          const u=bx+lo+(j+.5)*pitch,w=pitch-.72;
+          box(grooves,u,y,front-.055,w+.08,1.23*ys,.10);
+          box(glazing[(f+2*j)%glazing.length],u,y,front-.113,w,1.16*ys,.03);
+          for(const fraction of [-.5,-1/6,1/6,.5])box(ribs,u+w*fraction,y,front-.144,.048,1.18*ys,.04);
+          for(const h of [-.56,-.35,.31,.57])box(ribs,u,y+h*ys,front-.145,w+.04,.044*ys,.04);
+          if(j<3) {
+            const [x,z]=local(u+pitch/2,front-.106);
+            put(pierGeometry,pierStone,[x,y,z],[1,ys,1],[0,yaw+Math.PI,0]);
+          }
+        }
+      }
       const roof=northY+22.84;
       box(tone,bx,(roof+interior.bodyBase)/2,bz,40.40,roof-interior.bodyBase,11.18);
       interior.fillLowerShell(box,tone,20.20,northY+.04,bz+5.59);
@@ -177,11 +206,15 @@
         const [x,z]=local(bx+u,front+.095);
         put(capMesh,ribs,[x,northY+23.05,z],[1,1,1],[0,yaw+Math.PI,0]);
       }
-      for(const side of [-1,1])for(let f=0;f<14;f++){
-        const z=side<0?front:bz+5.60,y=northY+groundBand+f*storey;
+      for(const side of [-1,1])for(let f=0;f<(side<0?centralRows+2:14);f++){
+        const z=side<0?front:bz+5.60;
+        const y=northY+(side<0 && f>=2?firstCentralBand+(f-2)*facadePitch:groundBand+f*storey);
         for(const [lo,hi] of [[-19.99,-14.32],[-12.99,-6.17],[-4.82,4.82],[6.17,12.99],[14.32,19.99]]){
           const center=lo>=-4.82 && hi<=4.82,w=hi-lo;
-          if(side<0 && f<2 && center)continue;
+          if(side<0 && center) {
+            if(f>=2)centralWindows(lo,hi,y,f);
+            continue;
+          }
           const upperRibbon=side<0 && f===1 && Math.abs(bx+lo-interior.windows.lo)<.001;
           if(upperRibbon) {
             for(const lip of [-.324,.324])box(ribs,bx+(lo+hi)/2,y+lip,z-.04,w,.036,.135);
@@ -206,7 +239,7 @@
             }
           }
         }
-        if(side<0 && f<2) {
+        if(side<0) {
           for(const d of [-1,1])box(ribs,bx+d*12.63,y-.43,z-.04,15.20,.125,.21);
         }else box(ribs,bx,y-.43,z+side*.04,40.46,.125,.21);
       }
@@ -220,10 +253,11 @@
       buildPorch(group,maps,box);
       interior.build(group);
       const tower=new T.CylinderGeometry(1,1,1,8,1),towerFront=front+2.44;
+      tower.rotateY(Math.PI/8);
       const [towerX,towerZ]=local(bx,towerFront);
-      for(const [mat,y,w,h,d] of [[tone,23.26,5.09,.91,2.40],[ribs,24.16,6.17,1.12,2.99],
-        [grooves,24.80,6.17,.38,2.99],[ribs,25.10,6.38,.24,3.13]])
-        put(tower,mat,[towerX,northY+y,towerZ],[w,h,d],[0,yaw+Math.PI/8,0]);
+      for(const [mat,y,w,h,d] of [[tone,23.26,5.09,.91,2.40],[ribs,24.09,6.17,1.02,2.99],
+        [grooves,24.79,6.17,.39,2.99],[ribs,25.10,6.38,.24,3.13]])
+        put(tower,mat,[towerX,northY+y,towerZ],[w,h,d],[0,yaw,0]);
       const roofLine=material("水电楼塔顶天线",0x535c59,null);
       const parapet=Array.from({length:8},(_,i)=>{
         const theta=Math.PI/8+i*Math.PI/4;
@@ -290,7 +324,7 @@
         sign.castShadow=true;sign.receiveShadow=true;label.add(sign);
       }
     }
-    return {build,ground,height,canWalk,region,stops,trees:[...trees,...surroundings.trees],path,frontRoadHeight};
+    return {build,ground,height,canWalk,region,stops,trees:[...trees,...surroundings.trees],path,frontRoadHeight,plant:surroundings.plant};
   }
   window.CampusHydroWalk={create};
 })();

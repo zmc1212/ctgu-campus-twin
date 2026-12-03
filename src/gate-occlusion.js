@@ -8,7 +8,9 @@ window.bakeCampusGateVisibility = function* (group) {
   const p=new T.Vector3();
   group.updateMatrixWorld(true);
   group.traverse(object=>{
-    if(!object.isMesh || object.name==="草台短叶" || object.parent.name==="北门校名石" &&
+    // The planting and light-fixture instances cast sun shadows. Their unit
+    // meshes are not solids at the origin of the gate's architectural atlas.
+    if(!object.isMesh || object.isInstancedMesh || object.parent.userData.gatePlanting || object.name==="草台短叶" || object.parent.name==="北门校名石" &&
       object.name!=="校名石石肩与侧面") return;
     low.fill(Infinity);high.fill(-Infinity);
     const pos=object.geometry.attributes.position, ix=object.geometry.index;

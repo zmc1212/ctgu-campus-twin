@@ -734,7 +734,8 @@
     const lastProjection = new T.Matrix4();
     let captured = false, lastEnvironment, capturedAt=-Infinity;
     uniforms.reflection.value = target.texture;
-    const seesReflection=camera=>(camera.userData.smoothWalk?nearby:visibleFrom)(camera) && camera.position.y>level;
+    const seesReflection=camera=>!camera.userData.softwareWalk &&
+      (camera.userData.smoothWalk?nearby:visibleFrom)(camera) && camera.position.y>level;
     mesh.userData.walkReflection = seesReflection;
 
     mesh.onBeforeRender = (renderer, scene, camera) => {
@@ -743,7 +744,7 @@
       uniforms.reflectivity.value = Number(seesReflection(camera));
       if (!uniforms.reflectivity.value) return;
       renderer.getDrawingBufferSize(resolution);
-      resolution.multiplyScalar(smooth?Math.min(.42,512/resolution.x,480/resolution.y):
+      resolution.multiplyScalar(smooth?Math.min(.38,420/resolution.x,336/resolution.y):
         Math.min(.60,768/resolution.x,720/resolution.y)).floor();
       const resized = target.width !== resolution.x || target.height !== resolution.y;
       const now=performance.now();
@@ -768,9 +769,14 @@
       mirror.up.setFromMatrixColumn(camera.matrixWorld, 1);
       mirror.up.y *= -1;
       mirror.lookAt(direction.add(mirror.position));
-      mirror.far = camera.far;
+      mirror.far = smooth?Math.min(150,camera.far):camera.far;
       mirror.updateMatrixWorld();
       const projection = mirror.projectionMatrix.copy(camera.projectionMatrix);
+      if(mirror.far!==camera.far) {
+        const near=camera.near,far=mirror.far;
+        projection.elements[10]=-(far+near)/(far-near);
+        projection.elements[14]=-2*far*near/(far-near);
+      }
       uniforms.reflectionMatrix.value.set(0.5,0,0,0.5, 0,0.5,0,0.5, 0,0,0.5,0.5, 0,0,0,1)
         .multiply(projection).multiply(mirror.matrixWorldInverse);
 
@@ -1107,10 +1113,10 @@
           if(result===nextFrame || performance.now()>=end)break;
         }
       },
-      updateDetail(x,z,smooth){
-        cover.updateDetail(x,z,smooth);
+      updateDetail(x,z,smooth,software){
+        cover.updateDetail(x,z,smooth,software);
         for(const {mesh,count,thinned} of woodLod){
-          const far=smooth && window.CampusWalkPlanting.distantTile(mesh.geometry.boundingSphere,x,z,mesh.count!==count);
+          const far=smooth && (software || window.CampusWalkPlanting.distantTile(mesh.geometry.boundingSphere,x,z,mesh.count!==count));
           mesh.count=far?thinned:count;mesh.castShadow=!far;
         }
         for(const {geometry,fine,coarse,centre} of terrainLod){

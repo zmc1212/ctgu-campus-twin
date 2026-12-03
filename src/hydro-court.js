@@ -1,22 +1,22 @@
 (() => {
   const T=window.THREE,{patch}=window.CampusSouthApproach;
   const terraces=[
-    {x:3.57,z:2.56,rise:.060},
-    {x:3.32,z:2.34,rise:.120},
-    {x:3.07,z:2.12,rise:.180},
+    {x:2.96,z:2.72,rise:.072},
+    {x:2.72,z:2.49,rise:.144},
+    {x:2.48,z:2.26,rise:.216},
+    {x:2.24,z:2.03,rise:.288},
   ];
-  const pedestal={w:4.62,d:2.24};
+  const pedestal={w:3.60,d:3.13};
   const cores=[
-    {x:1.03,z:.27,h:1.26,rx:.48,rz:.43,color:0x6b5c4e,texture:1.00,seed:1.3,broken:.27,section:.58},
-    {x:-.02,z:.28,h:1.34,rx:.40,rz:.38,color:0xa8987e,texture:.54,seed:3.1,broken:.14,section:.95},
-    {x:-1.02,z:.30,h:1.23,rx:.39,rz:.37,color:0x9d8c72,texture:.52,seed:4.6,broken:.12,section:.77},
-    {x:-.73,z:-.52,h:.58,rx:.48,rz:.42,color:0xab9d84,texture:.85,seed:6.2,broken:.38,section:.81},
+    {x:.96,z:-.64,h:.66,rx:.255,rz:.24,color:0x776955,texture:.92,seed:1.3,broken:.18,section:.70,stand:[.91,.76,.226]},
+    {x:-.24,z:.65,h:.70,rx:.223,rz:.21,color:0xa99a83,texture:.54,seed:3.1,broken:.14,section:.95,stand:[.61,.60,.068]},
+    {x:-1.02,z:.62,h:.71,rx:.208,rz:.20,color:0x9f907a,texture:.49,seed:4.6,broken:.12,section:.91,stand:[.60,.56,.052]},
+    {x:-.67,z:-.68,h:.43,rx:.213,rz:.206,color:0xb1a18a,texture:.61,seed:6.2,broken:.11,section:.96,horizontal:true,stand:[.82,.82,.079]},
   ];
-  const segments=76;
 
   function makeCore(core) {
     const position=[],colors=[],indices=[];
-    const ribs=68,rows=33,span=ribs+1,rawColor=new T.Color(core.color).convertSRGBToLinear();
+    const ribs=48,rows=22,span=ribs+1,rawColor=new T.Color(core.color).convertSRGBToLinear();
     for(let i=0;i<=rows;i++) {
       const height=i/rows;
       for(let j=0;j<=ribs;j++) {
@@ -25,10 +25,10 @@
         const chips=Math.sin(a*17+height*43.1+core.seed)*Math.cos(a*9-height*15.7)*.032;
         const ridge=Math.tanh(1.8*Math.cos(a*4+core.seed))*.040;
         const strata=Math.sin(height*34.3+a*1.17)*.013+Math.sin(height*69.0-a*3)*.009;
-        const shape=core.h<.8?.63+Math.sin(Math.pow(height,.82)*Math.PI)*.41:1-.11*height;
+        const shape=1-(core.horizontal ? .025 : .075)*height;
         const taper=Math.max(0,(height-.80)/.20);
         const r=shape*(1+(waviness+chips+ridge+strata)*core.texture)-taper*core.broken*.32;
-        const crown=taper*taper*(Math.sin(a+core.seed)*.055+Math.sin(a*4+.4)*.020+Math.cos(a*11)*.008);
+        const crown=core.h*taper*taper*(Math.sin(a+core.seed)*.042+Math.sin(a*4+.4)*.016+Math.cos(a*11)*.006);
         const u=Math.sign(c)*Math.pow(Math.abs(c),core.section),v=Math.sign(s)*Math.pow(Math.abs(s),core.section);
         position.push(u*core.rx*r+core.rx*.11*height*s,crown+core.h*height,v*core.rz*r+core.rz*.086*height);
         const tint=1+(Math.sin(height*6.1+a*1.8)*.060+Math.cos(height*30.1+a*2.7)*.080+chips*1.15)*core.texture;
@@ -42,10 +42,25 @@
     const topStart=rows*span,cap=position.length/3;
     position.push(.025,core.h+.010,.013);colors.push(rawColor.r*1.16,rawColor.g*1.16,rawColor.b*1.16);
     for(let i=0;i<ribs;i++)indices.push(cap,topStart+i+1,topStart+i);
+    if(core.horizontal) {
+      // Duplicate the rim so that the visible cut face has a sharp edge.
+      const rim=position.length/3;
+      position.push(...position.slice(0,span*3));
+      for(let i=0;i<span;i++)colors.push(rawColor.r*1.16,rawColor.g*1.14,rawColor.b*1.11);
+      const end=rim+span;
+      position.push(0,0,0);colors.push(rawColor.r*1.16,rawColor.g*1.14,rawColor.b*1.11);
+      for(let i=0;i<ribs;i++)indices.push(end,rim+i,rim+i+1);
+    }
     const geometry=new T.BufferGeometry();
     geometry.setAttribute("position",new T.Float32BufferAttribute(position,3));
     geometry.setAttribute("color",new T.Float32BufferAttribute(colors,3));
     geometry.setIndex(indices);geometry.computeVertexNormals();
+    if(core.horizontal) {
+      geometry.translate(0,-core.h/2,0);
+      geometry.rotateX(Math.PI/2);
+      geometry.computeBoundingBox();
+      geometry.translate(0,-geometry.boundingBox.min.y,0);
+    }
     return geometry;
   }
 
@@ -88,10 +103,11 @@
   function create(center,local,level,yaw) {
     const [u,v]=center;
     const plinthOffset=.08;
-    function lift(x,z) {
+    const pavement=level(...local(u,v))+.038;
+    function height(x,z) {
       for(let i=terraces.length-1;i>=0;i--) {
         const t=terraces[i];
-        if(((x-u)/t.x)**2+((z-v)/t.z)**2<=1)return .038+t.rise;
+        if(Math.abs(x-u)<=t.x && Math.abs(z-v)<=t.z)return pavement+t.rise;
       }
       return null;
     }
@@ -100,54 +116,81 @@
     }
 
     function build(group,maps,box) {
-      const gray=new T.MeshStandardMaterial({name:"水电基石三重浅灰台阶",color:0xb3aca0,map:maps.slabs,side:T.DoubleSide,roughness:.87});
-      const face=new T.MeshStandardMaterial({name:"圆台磨边灰麻石立板",color:0x7f7d74,map:maps.slabs,side:T.DoubleSide,roughness:.84});
+      const gray=new T.MeshStandardMaterial({name:"水电基石浅灰石阶",color:0xd4d7d7,map:maps.slabs,side:T.DoubleSide,roughness:.87});
+      const face=new T.MeshStandardMaterial({name:"方台灰麻石立板",color:0xaaadac,map:maps.slabs,side:T.DoubleSide,roughness:.84});
       const bronze=new T.MeshStandardMaterial({name:"岩芯前缘暗金地灯外圈",color:0xa48b66,roughness:.45,metalness:.37});
       const diffuser=new T.MeshBasicMaterial({name:"岩芯前缘地埋灯",color:0xe8cda4,toneMapped:false});
-      const black=new T.MeshStandardMaterial({name:"水电基石深灰抛光石座",color:0x343636,roughness:.39,metalness:.18});
-      const inner=new T.MeshStandardMaterial({name:"水电基石黑色二层石座",color:0x282d2e,roughness:.54,metalness:.10});
-      const y0=level(...local(u,v))+.038+terraces.at(-1).rise;
+      const black=new T.MeshStandardMaterial({name:"水电基石抛光石压顶",color:0x303235,roughness:.23,envMapIntensity:1.12});
+      const tile=document.createElement("canvas");tile.width=tile.height=128;
+      const ink=tile.getContext("2d");
+      const stoneShade=ink.createLinearGradient(0,0,128,128);
+      stoneShade.addColorStop(0,"#292b2d");stoneShade.addColorStop(.48,"#343639");stoneShade.addColorStop(1,"#27292b");
+      ink.fillStyle=stoneShade;ink.fillRect(0,0,128,128);
+      ink.fillStyle="#5f6060";ink.fillRect(0,0,1.2,128);ink.fillRect(0,74,128,1.15);
+      const facing=new T.CanvasTexture(tile);facing.encoding=T.sRGBEncoding;
+      facing.wrapS=T.RepeatWrapping;
+      const inner=new T.MeshStandardMaterial({name:"水电基石深色抛光石板",map:facing,roughness:.26,envMapIntensity:1.10});
+      const y0=pavement+terraces.at(-1).rise;
+      const faces=[],faceUV=[];
       for(const [i,t] of terraces.entries()) {
-        const outline=Array.from({length:segments},(_,j)=>local(u+Math.cos(j*2*Math.PI/segments)*t.x,v+Math.sin(j*2*Math.PI/segments)*t.z));
-        patch(group,"水电基石广场圆台踏面",outline,(x,z)=>level(x,z)+.038+t.rise,gray);
-        const positions=[],uv=[],indices=[],lower=terraces[i-1]?.rise??0;
-        for(let j=0;j<=segments;j++) {
-          const [x,z]=outline[j%segments],y=level(x,z)+.038;
-          positions.push(x,y+lower,z,x,y+t.rise,z);uv.push(j*.24,0,j*.24,.07);
-          if(j>0) { const k=j*2; indices.push(k-2,k-1,k,k,k-1,k+1); }
+        const outline=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>local(u+a*t.x,v+b*t.z));
+        const top=pavement+t.rise;
+        patch(group,"水电基石方台踏面",outline,()=>top,gray);
+        for(let j=0;j<4;j++) {
+          const a=outline[j],b=outline[(j+1)%4],width=Math.hypot(b[0]-a[0],b[1]-a[1]);
+          for(const [point,upper] of [[a,false],[a,true],[b,false],[b,false],[a,true],[b,true]]) {
+            const lower=i>0?pavement+terraces[i-1].rise:level(...point)+.036;
+            const y=upper?top:lower;
+            faces.push(point[0],y,point[1]);faceUV.push(point===a?0:width/2.55,(y-top)/2.55);
+          }
         }
-        const geometry=new T.BufferGeometry();
-        geometry.setAttribute("position",new T.Float32BufferAttribute(positions,3));
-        geometry.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
-        geometry.setIndex(indices);geometry.computeVertexNormals();
-        const rise=new T.Mesh(geometry,face);rise.name="水电基石广场圆台立石";rise.receiveShadow=true;group.add(rise);
       }
+      window.CampusGeometry.mesh(group,"水电基石方台立石",faces,faceUV,face);
       const mid=v+plinthOffset;
-      box(black,u,y0+.061,mid,pedestal.w,.122,pedestal.d);
-      box(inner,u,y0+.206,mid,4.28,.168,1.94);
-      box(black,u,y0+.324,mid,3.86,.086,1.68);
+      const gravel=new T.MeshStandardMaterial({name:"岩芯座浅灰填面",color:0xa6a694,map:maps.slabs,roughness:.98});
+      const green=new T.MeshStandardMaterial({name:"岩芯座绿色地被",color:0x82903f,map:maps.lawn,roughness:1});
+      const seam=.10;
+      const sections=[{left:-pedestal.w/2,right:seam,top:.546},{left:seam,right:pedestal.w/2,top:.415}];
+      const backing=[],backingUV=[],capHeight=.061;
+      function clad(west,east,north,south,bottom,top) {
+        const corners=[[west,north],[east,north],[east,south],[west,south]].map(point=>local(...point));
+        for(let i=0;i<corners.length;i++) {
+          const a=corners[i],b=corners[(i+1)%corners.length],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+          for(const [point,upper] of [[a,false],[a,true],[b,false],[b,false],[a,true],[b,true]]) {
+            backing.push(point[0],upper?top:bottom,point[1]);backingUV.push(point===a?0:length/.33,upper?1:0);
+          }
+        }
+      }
+      // The two clean views in the 2023 campus film show a step in the polished rim.
+      for(const [index,{left,right,top}] of sections.entries()) {
+        const center=u+(left+right)/2,width=right-left,bedY=y0+top;
+        const west=u+left+(index===0?.022:0),east=u+right-(index===0?0:.022);
+        clad(west,east,mid-pedestal.d/2+.022,mid+pedestal.d/2-.022,y0,bedY-capHeight);
+        box(black,center,bedY-capHeight/2,mid,width-.002,capHeight,pedestal.d);
+        if(index===0)box(gravel,center,bedY+.006,mid,width-.14,.012,pedestal.d-.14);
+        else for(const side of [-1,1])
+          box(side<0?green:gravel,center,bedY+.006,mid+side*pedestal.d/4,width-.14,.012,pedestal.d/2-.145);
+      }
       const rock=stoneFinish();
       for(const [i,core] of cores.entries()) {
+        const [width,depth,rise]=core.stand,base=y0+sections[core.x>seam?1:0].top+.012;
+        const top=base+rise;
+        if(i===0)clad(u+core.x-width/2,u+core.x+width/2,v+core.z-depth/2,v+core.z+depth/2,base,top-.018);
+        else box(black,u+core.x,base+(rise-.018)/2,v+core.z,width,rise-.018,depth);
+        box(black,u+core.x,top-.009,v+core.z,width,.018,depth);
         const [x,z]=local(u+core.x,v+core.z);
         const rockMesh=new T.Mesh(makeCore(core),rock);rockMesh.name="水电基石岩芯 "+(i+1);
-        rockMesh.position.set(x,y0+.363,z);rockMesh.rotation.y=yaw+core.seed*.42;
+        rockMesh.position.set(x,top+.002,z);rockMesh.rotation.y=yaw+(core.horizontal?-.65:core.seed*.42);
         rockMesh.receiveShadow=true;rockMesh.castShadow=true;group.add(rockMesh);
       }
-      for(let i=-2;i<=2;i++) {
-        const x=u+i*.66,z=v-1.60+.035*i*i,y=level(...local(x,z))+.038+terraces.at(-1).rise;
-        box(bronze,x,y+.002,z,.157,.014,.084);
-        box(diffuser,x,y+.009,z,.125,.004,.052);
+      window.CampusGeometry.mesh(group,"水电基石分层贴石基座",backing,backingUV,inner);
+      for(let i=-3;i<=3;i++) {
+        const t=terraces[Math.abs(i)===3?0:1],x=u+i*.75,z=v-t.z,y=pavement+t.rise-.035;
+        box(bronze,x,y,z-.005,.106,.046,.012);
+        box(diffuser,x,y,z-.013,.077,.028,.005);
       }
-      const title=document.createElement("canvas");title.width=672;title.height=108;
-      const ctx=title.getContext("2d");ctx.textAlign="center";ctx.textBaseline="middle";
-      ctx.font='620 62px "KaiTi", "STKaiti", serif';ctx.fillStyle="#c1a774";
-      ctx.fillText("水 电 基 石",title.width/2,title.height/2);
-      const map=new T.CanvasTexture(title);map.encoding=T.sRGBEncoding;
-      const plate=new T.Mesh(new T.PlaneGeometry(2.05,.30),new T.MeshStandardMaterial({map,transparent:true,alphaTest:.30,depthWrite:false,roughness:.55}));
-      plate.name="水电基石座题名";plate.rotation.y=yaw+Math.PI;
-      const [px,pz]=local(u,mid-.975);plate.position.set(px,y0+.20,pz);group.add(plate);
     }
-    return {lift,blocked,build};
+    return {height,blocked,build};
   }
   window.CampusHydroCourt={create};
 })();

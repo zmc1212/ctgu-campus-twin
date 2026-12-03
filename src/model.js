@@ -54,14 +54,14 @@
     return mesh;
   }
 
-  function surface(group, points, material, height) {
+  function surface(group, points, material, height, spacing=18) {
     const triangles = T.ShapeUtils.triangulateShape(points.map(([x, y]) => new T.Vector2(x, y)), []);
     const vertices = [];
     function subdivide(a, b, c) {
       const ab = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const bc = Math.hypot(c[0] - b[0], c[1] - b[1]);
       const ca = Math.hypot(a[0] - c[0], a[1] - c[1]);
-      if (Math.max(ab, bc, ca) <= 18) {
+      if (Math.max(ab, bc, ca) <= spacing) {
         for (const [x, y] of [a, c, b]) world(x, y, height(x, y)).toArray(vertices, vertices.length);
         return;
       }
@@ -104,8 +104,8 @@
 
   function ribbon(group, points, width, material, raise) {
     const path = densify(points);
-    const widthAt = typeof width === "number"
-      ? () => width
+    const widthAt = typeof width === "function" ? index=>width(...path[index])
+      : typeof width === "number" ? () => width
       : (index) => (width[0] + (width.at(-1) - width[0]) * index / (path.length - 1));
     const positions = [];
     const faces = [];
@@ -211,18 +211,32 @@
   const flat = (color) => new T.MeshBasicMaterial({ color, side: T.DoubleSide });
   const ink = (color, opacity = 1) => new T.LineBasicMaterial({ color, transparent: opacity < 1, opacity });
 
-  function drawRoads(group) {
+  function drawRoads(group,northGate) {
     const palette = { major: 0x809696, campus: 0xa3b3a5, path: 0x9d9b75 };
     const material = Object.fromEntries(Object.entries(palette).map(([key, value]) => [key, flat(value)]));
     const curb = flat(0x364b45);
     for (const road of roads) {
       const tier=road.elevated??0;
-      ribbon(group, road.points, road.width + 2.8, curb, 0.86+tier);
-      ribbon(group, road.points, road.width, material[road.kind], 1.02+tier);
-      if (road.kind !== "major") continue;
-      const centerLine = line(group, densify(road.points).map((p) => world(...p, terrainHeight(...p) + 1.4+tier)),
-        new T.LineDashedMaterial({ color: 0xd7d7b2, dashSize: 6, gapSize: 8, transparent: true, opacity: 0.7 }));
-      centerLine.computeLineDistances();
+      const survey=window.CAMPUS.northStreets;
+      const width=road.id==="huanghe-road"?(x,y)=>{
+        const [u]=survey.local(x,y),outside=Math.max(survey.huanghe[0][0]-u,u-survey.huanghe.at(-1)[0]);
+        return T.MathUtils.lerp(survey.huangheWidth,road.width,T.MathUtils.smoothstep(outside,0,16));
+      }:road.width;
+      for(const run of northGate.runs[road.id]??[road.points]){
+        ribbon(group,run,typeof width==="function"?(x,y)=>width(x,y)+2.8:width+2.8,curb,.86+tier);
+        ribbon(group,run,width,material[road.kind],1.02+tier);
+        if(road.kind==="major"){
+          const centerLine=line(group,densify(run).map(p=>world(...p,terrainHeight(...p)+1.4+tier)),
+            new T.LineDashedMaterial({color:0xd7d7b2,dashSize:6,gapSize:8,transparent:true,opacity:.7}));
+          centerLine.computeLineDistances();
+        }
+      }
+    }
+    const gateMaterials={asphalt:material.campus,pavement:flat(0x89998f),stone:flat(0xc3c3b7),grass:flat(0x698961),soil:flat(0x695c46)};
+    const lift={asphalt:1.02,pavement:1.10,stone:1.20,grass:1.32,soil:1.26};
+    for(const part of northGate.patches){
+      const mesh=surface(group,part.points,gateMaterials[part.surface],(x,y)=>terrainHeight(x,y)+lift[part.surface],2.6);
+      mesh.name=part.name;
     }
     const tiles = [flat(0x657e66), flat(0xab9877), flat(0x778e70), flat(0xb6b19a)];
     plazas.forEach(({ x, y, radius }) => {
@@ -488,7 +502,7 @@
     return { footprints, keyed };
   }
 
-  function plant(group, footprints) {
+  function plant(group, footprints, northGate) {
     let state = 12695;
     const random = () => {
       state = (Math.imul(1664525, state) + 1013904223) >>> 0;
@@ -496,6 +510,24 @@
     };
     const trees = [];
     const waterPolygons = waters.filter((water) => !water.width).map((water) => water.points);
+    const streetEdges=[];
+    for(const road of roads.filter(r=>northGate.runs[r.id] || r.id==="yunlin-road")){
+      const half=(road.id==="huanghe-road"?window.CAMPUS.northStreets.huangheWidth:road.width)*.5+.4;
+      for(const points of northGate.runs[road.id]??[road.points]){
+        for(let i=1;i<points.length;i++){
+          const [x,y]=points[i-1],dx=points[i][0]-x,dy=points[i][1]-y;
+          if(dx||dy)streetEdges.push({x,y,dx,dy,length:dx*dx+dy*dy,half});
+        }
+      }
+    }
+    function onNorthStreet(x,y){
+      const [u,v]=window.CAMPUS.northStreets.local(x,y);
+      if(Math.abs(u)>50 || v< -74 || v>78)return false;
+      return northGate.patches.some(part=>inside(x,y,part.points)) || streetEdges.some(edge=>{
+        const t=T.MathUtils.clamp(((x-edge.x)*edge.dx+(y-edge.y)*edge.dy)/edge.length,0,1);
+        return Math.hypot(x-edge.x-t*edge.dx,y-edge.y-t*edge.dy)<edge.half;
+      });
+    }
     for (const wood of woods) {
       for (let i = 0; i < wood.count; i++) {
         const a = random() * Math.PI * 2;
@@ -504,9 +536,11 @@
         const y = wood.y + Math.sin(a) * distance * wood.ry;
         if (!inside(x, y, boundary) || waterPolygons.some((polygon) => inside(x, y, polygon)) ||
             footprints.some((item) => Math.hypot(x - item.x, y - item.y) < item.radius && inside(x, y, item.area))) continue;
-        trees.push({ x, y, size: 0.58 + random() * 0.92, angle: random() * Math.PI, batch: random() });
+        const tree={x,y,size:.58+random()*.92,angle:random()*Math.PI,batch:random()};
+        if(!onNorthStreet(x,y))trees.push(tree);
       }
     }
+    for(const [x,y,height] of northGate.trees)trees.push({x,y,size:height/9,angle:random()*Math.PI,batch:random()});
     const crown = new T.DodecahedronGeometry(3.05, 0);
     crown.scale(1, 1.24, 1);
     const trunks = new T.InstancedMesh(new T.CylinderGeometry(0.35, 0.49, 5.2, 5), matte(0x54594a), trees.length);
@@ -533,10 +567,11 @@
     scene.add(...Object.values(layers));
     ground(layers.terrain);
     drawWater(layers.water);
-    drawRoads(layers.roads);
+    const northGate=window.CampusNorthGateStreet.overview();
+    drawRoads(layers.roads,northGate);
     sports(layers.terrain);
     const { footprints, keyed } = drawBuildings(layers.buildings);
-    plant(layers.terrain, footprints);
+    plant(layers.terrain, footprints,northGate);
 
     const selection = new T.Group();
     const locator = new T.Mesh(new T.RingGeometry(12, 13.6, 48), flat(0xfbd28e));

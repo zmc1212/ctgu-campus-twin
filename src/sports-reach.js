@@ -1,6 +1,6 @@
 (() => {
   const T=window.THREE,{clamp,lerp,smoothstep}=T.MathUtils;
-  function create({local,plan,bearing,grade,shore,level,spline}) {
+  function create({local,plan,bearing,grade,shore,level,spline,westRoad}) {
     const records=window.CAMPUS.buildings,library=records.find(b=>b.id==="library");
     const field=window.CAMPUS.fields.find(f=>f.kind==="track" && f.name==="中心体育场");
     const stadiumStand=window.CampusStadiumStand;
@@ -13,7 +13,6 @@
     const fieldBase=grade(local(field.x,field.y)[1]), westFence=748.1;
     const northWalk=window.CampusStadiumNorthWalk.create({field,base:fieldBase,local,grade});
     const plazaY=level+1.01,plazaZ=library.y;
-    const westRoad={start:712,end:760.5,z:plazaZ,half:2.32};
     const westJoinSouth=38;
     const bankLine=shore.map(p=>plan(...p));
     const rows=[];
@@ -432,7 +431,7 @@
         tree(...local(field.x+u,field.y+v),range(5.2,7.6),range(2.31,3.16),"broadleaf");
       }
     }
-    return {stops,paths,level:plazaY,bearing,fromSquare,squarePos,westRoad,westHandoff,deck,bridgeClear,publicLand,ground,meshFloor,clear,floor,build,plant,region,
+    return {stops,paths,level:plazaY,bearing,fromSquare,squarePos,westHandoff,deck,bridgeClear,publicLand,ground,meshFloor,clear,floor,build,plant,region,
       plazaStadium,plazaStadiumClearance,plazaStadiumGround};
   }
   window.CampusSportsReach={create};

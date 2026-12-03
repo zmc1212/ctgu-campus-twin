@@ -80,7 +80,7 @@ def desktop(browser, url, directory):
         page.add_init_script(OBSERVE)
         page.goto(url, wait_until="domcontentloaded")
         ready(page)
-        assert not any(url.endswith(".webp") for url in image_requests), image_requests
+        assert not any(url.partition("?")[0].endswith(".webp") for url in image_requests), image_requests
         tools_state(page, True)
         start = frame(page)
         tray_state(page, "closed")
@@ -250,8 +250,8 @@ def check_retry(browser, url, directory):
         assert page.evaluate("document.getElementById('scene-loader-progress').hidden && !document.getElementById('scene-retry').hidden")
         screenshot(page, directory, "resource-failure")
         page.unroute(script)
-        activate(page, "#scene-retry")
-        page.wait_for_function("!window.CampusLoading?.failed")
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.locator("#scene-retry").click()
         ready(page)
         assert page.evaluate("document.getElementById('walk-title').textContent") == "水电楼"
 

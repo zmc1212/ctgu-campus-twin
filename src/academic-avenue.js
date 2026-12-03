@@ -1,7 +1,7 @@
 (() => {
   const T=window.THREE;
   const {clamp,lerp,smoothstep}=T.MathUtils;
-  function create({local,plan,bearing,grade,streetCenter,halfRoad,spline,crossZ,secondCrossZ,nearBuilding}) {
+  function create({local,plan,bearing,grade,streetCenter,halfRoad,spline,crossZ,secondCrossZ,nearBuilding,plazaWestRoad}) {
     const records=window.CAMPUS.buildings;
     const hydro=window.CampusHydroWalk.create({local,plan,grade});
     function site(id,name,angle,w,d) {
@@ -73,7 +73,7 @@
     });
     const bounds=new T.Box2().setFromPoints(shore.map(p=>new T.Vector2(...p))).expandByScalar(5);
     const level=Math.min(...shore.map(p=>grade(p[1])))-.60;
-    const sports=window.CampusSportsReach.create({local,plan,bearing,grade,shore,level,spline});
+    const sports=window.CampusSportsReach.create({local,plan,bearing,grade,shore,level,spline,westRoad:plazaWestRoad});
     function creekDistance(x,z) {
       if(x<bounds.min.x || x>bounds.max.x || z<bounds.min.y || z>bounds.max.y) return 12;
       let near=80,inside=false;
@@ -279,8 +279,10 @@
       const g=new T.ShapeGeometry(new T.Shape(shore.map(([x,z])=>new T.Vector2(x,-z))));
       g.rotateX(-Math.PI/2);g.translate(0,level,0);
       const creek=surface(scene,"求索溪北段水面",g,water);
-      window.CampusWalkLandscape.reflectWater(creek,water.uniforms,level,cam=>cam.name==="步行视角" &&
+      const seesCreek=cam=>cam.name==="校园航拍" || (cam.name==="步行视角" &&
         cam.position.z< -65 && cam.position.x<streetCenter(cam.position.z)+3);
+      window.CampusWalkLandscape.reflectWater(creek,water.uniforms,level,seesCreek,
+        cam=>seesCreek(cam) && creekDistance(cam.position.x,cam.position.z)<10);
       // Low masonry follows the waterline in short reaches, with grass slopes between.
       const stone=new T.MeshStandardMaterial({color:0x969a86,map:maps.slabs,roughness:.94,side:T.DoubleSide});
       for(const [a,b] of [[15,42],[71,91],[135,151]]) {
@@ -393,11 +395,12 @@
       sprays.forEach((items,i)=>{
         const mat=new T.MeshLambertMaterial({map:i?samples.azaleaLight:samples.azaleaSpray,color:0xc7aab3,
           alphaTest:.29,side:T.DoubleSide});
-        const mesh=new T.InstancedMesh(petals,mat,items.length),pose=new T.Object3D();
-        items.forEach(([x,y,z,w,h,a,tilt],j)=>{
+        const pose=new T.Object3D();
+        const matrices=items.map(([x,y,z,w,h,a,tilt],j)=>{
           pose.position.set(x,y,z);pose.rotation.set(tilt,a,.11*Math.sin(j),"YXZ");pose.scale.set(w,h,w*.63);
-          pose.updateMatrix();mesh.setMatrixAt(j,pose.matrix);
+          pose.updateMatrix();return pose.matrix.clone();
         });
+        const mesh=window.CampusGeometry.instances(petals,mat,matrices);
         mesh.name="杜鹃花簇";mesh.receiveShadow=true;scene.add(mesh);
       });
       if(blossoms.length) {
@@ -406,12 +409,14 @@
           const a=i/40*Math.PI*2,r=.34+.15*Math.cos(5*a);
           if(i) flower.lineTo(r*Math.cos(a),r*Math.sin(a));else flower.moveTo(r,0);
         }
-        const geom=new T.ShapeGeometry(flower),mesh=new T.InstancedMesh(geom,new T.MeshLambertMaterial({side:T.DoubleSide}),blossoms.length);
+        const geom=new T.ShapeGeometry(flower),mat=new T.MeshLambertMaterial({side:T.DoubleSide});
         const pose=new T.Object3D(),palette=[0xa14f64,0xb75770,0xc87380,0xa94766,0xd38c93];
-        blossoms.forEach(([x,y,z,r],i)=>{
+        const matrices=blossoms.map(([x,y,z,r])=>{
           pose.position.set(x,y,z);pose.rotation.set(-range(.42,1.57),range(-1.8,1.8),range(0,6.28));pose.scale.setScalar(r);
-          pose.updateMatrix();mesh.setMatrixAt(i,pose.matrix);mesh.setColorAt(i,new T.Color(palette[i%5]));
+          pose.updateMatrix();return pose.matrix.clone();
         });
+        const mesh=window.CampusGeometry.instances(geom,mat,matrices),tint=new T.Color();
+        for(let i=0;i<matrices.length;i++)mesh.setColorAt(i,tint.setHex(palette[i%5]));
         mesh.name="树下杜鹃花丛";mesh.receiveShadow=true;scene.add(mesh);
       }
     }

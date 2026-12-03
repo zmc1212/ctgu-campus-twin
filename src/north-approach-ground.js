@@ -3,20 +3,11 @@
   const {clamp, lerp, smoothstep} = T.MathUtils;
   const campus = window.CAMPUS;
   const gate = campus.buildings.find(b => b.id === "north-gate");
-  const bearing = Math.PI - T.MathUtils.degToRad(gate.angle);
-  const cs = Math.cos(bearing), sn = Math.sin(bearing);
-  const stoneOffset = 6.9; // Mount offset also used when placing the gate in the overview.
+  const {bearing,cs,sn,stoneOffset,local,plan,yunlinZ:crossZ}=campus.northStreets;
   const waterLevel = -.84;
   const [landingX,landingZ]=local(790.0,274.9);
   const terrace = {x:landingX, z:landingZ, rx:3.35, rz:2.85, top:-.115};
 
-  function local(x, y) {
-    const u=x-gate.x, v=y-gate.y;
-    return [cs*u-sn*v, sn*u+cs*v-stoneOffset];
-  }
-  function plan(x,z) {
-    return [gate.x+cs*x+sn*(z+stoneOffset), gate.y-sn*x+cs*(z+stoneOffset)];
-  }
   const axis = campus.roads.find(r=>r.id==="university-road").points.map(p=>local(...p));
   function center(z) {
     const i=axis.findIndex(p=>p[1]<z);
@@ -29,15 +20,97 @@
   }
   const halfRoad=z=>lerp(11.7,5.65,smoothstep(-z,20,44));
   const streetCenter=z=>center(z)*smoothstep(-z,18,32);
-  const crossZ=x=>-64.3-.424*(x+.50);
+  const westEdge=z=>streetCenter(z)+halfRoad(z);
+  // The nadir view shows two planted strips inside the wings and a grey lane outside each.
+  // Keep the same section for the first frame, the detailed mesh and the walking surface.
+  const entryWalk={
+    start:-18, shoulder:-46.5, cap:1.76, kerb:.115, turfLift:.104,
+    // Z, inner edge and outer edge of the two tapered beds, read at the gate wings.
+    wings:{
+      "-1":[[-10.96,8.79,8.79],[-14.30,8.02,8.52],[-18,6.04,8.62],[-22.9,5.25,8.65],[-28,4.92,8.56]],
+      "1":[[-11.66,8.87,8.87],[-14.60,7.99,9.00],[-18,6.04,9.12],[-21.7,5.32,9.20],[-28,4.88,8.92]],
+    },
+    wing(side,z){
+      if(z< -31 || z>this.wings[side][0][0])return null;
+      const rows=this.wings[side],i=rows.findIndex(row=>row[0]<=z),a=rows[Math.max(0,(i<0?rows.length:i)-1)];
+      const c=side*streetCenter(-31)+this.offset(side,-31),r=this.radius(side);
+      const b=i<0?[-31,c-r,c+r]:rows[i],t=a===b?0:(z-a[0])/(b[0]-a[0]);
+      const inner=lerp(a[1],b[1],t),outer=lerp(a[2],b[2],t);
+      return [side*(inner+outer)*.5,(outer-inner)*.5];
+    },
+    nose(side,inset){
+      const [a,b]=this.wings[side];
+      return lerp(a[0],b[0],2*inset/(b[2]-b[1]));
+    },
+    contains(z){return z<=this.start && z>=this.farZ;},
+    onApproach(x,z){return this.contains(z) && z>=crossZ(x)+yunlin.crossEnd+yunlin.eastReturn(x-streetCenter(z));},
+    tip(side){return this.ends[side].tip;},
+    radius(side){return side>0?1.96:1.75;},
+    mid(side,z){
+      const wing=this.wing(side,z);if(wing)return wing[0];
+      const bend=.42*smoothstep(-z,35,48)+(side<0?.49:.30)*smoothstep(-z,49.5,52.6);
+      return streetCenter(z)+side*this.offset(side,z)+bend;
+    },
+    offset(side,z){return lerp(side>0?6.12:6.47,side>0?7.06:6.77,smoothstep(-z,19,29));},
+    half(side,z,inset=0){
+      if(z>=-31)return (this.wing(side,z)?.[1]??-1)-inset;
+      const end=Math.max(0,this.tip(side)+this.cap-z);
+      const t=end/(this.cap-inset);
+      return t<=1?(this.radius(side)-inset)*Math.sqrt(Math.max(0,1-t*t)):-1;
+    },
+    road(z){
+      const half=lerp(6.04,5.30,smoothstep(-z,18,22));
+      return lerp(lerp(half,4.97,smoothstep(-z,22,29)),halfRoad(z),smoothstep(-z,47,52));
+    },
+    outer(side,z){
+      const width=lerp(side>0?11.71:13.03,11.64,smoothstep(-z,18,28));
+      // The grey lane stays outside the planting until the rounded nose. Its
+      // straight return meets the street corner and the second garden path.
+      const start=this.tip(side)+this.cap,end=this.ends[side].outside;
+      return lerp(width,halfRoad(z)+2.44,clamp((start-z)/(start-end),0,1));
+    },
+    pathX(side,z){
+      if(z<this.ends[side].outside || z>this.start)return streetCenter(z)+side*(halfRoad(z)+1.29);
+      const half=this.half(side,z);
+      const inner=half<0?this.road(z)+.14:Math.abs(this.mid(side,z)-streetCenter(z))+half;
+      return streetCenter(z)+side*(inner+this.outer(side,z))*.5;
+    },
+    edgeRuns(side){const end=this.ends[side].outside;
+      return side>0?[[this.start,-53.87],[-56.13,end]]:[[this.start,end]];},
+    pavement(_x,z){return grade(z);},
+    surface(x,z){
+      if(!this.onApproach(x,z))return null;
+      const dx=x-streetCenter(z),side=dx<0?-1:1;
+      const margin=Math.abs(dx)-this.outer(side,z);
+      if(margin>.095 || margin>0 && !this.edgeRuns(side).some(([a,b])=>z<=a && z>=b))return null;
+      return Math.abs(x-this.mid(side,z))<=this.half(side,z)?grade(z)+this.turfLift:this.pavement(x,z);
+    },
+  };
+  const gardenEdge=z=>z<=entryWalk.start && z>=entryWalk.ends[1].outside?streetCenter(z)+entryWalk.outer(1,z):westEdge(z)+2.44;
+  // Heights of the two roadside rows against the gate wings in the ground photos.
+  function gateTreeHeight(side,z) {
+    const distance=-z;
+    const near=lerp(side<0?4.9:7.15,side<0?5.45:6.25,smoothstep(distance,26,72));
+    // The taller west canopy follows the bend behind the name stone in both photographs.
+    return side<0 ? near : near+6.1*smoothstep(distance,40,99)*(1-smoothstep(distance,142,204));
+  }
   const secondCrossZ=x=>(432.6-gate.y+sn*x)/cs-stoneOffset;
   const secondHalf=3.48/Math.abs(cs);
-  const plazaCrossZ=x=>(557-gate.y+sn*x)/cs-stoneOffset;
+  const vergeRun=1.3;
+  const plazaWestRoad={start:712,end:760.5,z:campus.buildings.find(b=>b.id==="library").y,half:2.32,
+    ramp:vergeRun*Math.abs(cs)};
+  function plazaWestEdge(py,pad=0) {
+    let [,z]=local(plazaWestRoad.end,py);
+    // The branch runs east–west in plan while the University Road mesh uses gate-local rows.
+    for(let i=0;i<8;i++)z+=(py-plan(westEdge(z)+pad,z)[1])/cs;
+    return [westEdge(z)+pad,z];
+  }
+  const plazaCrossZ=x=>(plazaWestRoad.z-gate.y+sn*x)/cs-stoneOffset;
   const junctionDistance=(x,z)=>Math.min(Math.abs(z-crossZ(x))-3.25,Math.abs(z-secondCrossZ(x))-secondHalf,
-    x>=streetCenter(z)-halfRoad(z)-2.52?Math.abs(z-plazaCrossZ(x))-2.48:Infinity);
+    x>=streetCenter(z)-halfRoad(z)-2.52?Math.abs(z-plazaCrossZ(x))-plazaWestRoad.half/Math.abs(cs):Infinity);
   const atCross=(x,z)=>junctionDistance(x,z)<0;
-  const vergeTop=(x,z)=>.105*smoothstep(junctionDistance(x,z),0,1.3)*smoothstep(-z,18,23);
-  const westEdge=z=>streetCenter(z)+halfRoad(z);
+  const vergeTop=(x,z)=>z< -18 && z>crossZ(x) && Math.abs(x-streetCenter(z))<15?0:
+    .105*smoothstep(junctionDistance(x,z),0,vergeRun)*smoothstep(-z,18,23);
   const datum=window.CampusModel.elevationAt(...plan(0,-18));
   const elevations=[];
   for(let s=0;s<=380;s++) {
@@ -55,18 +128,47 @@
   const yunlin={mainHalf:halfRoad(crossZ(0)),crossHalf:3.25,radius:3.45};
   yunlin.mainEnd=yunlin.mainHalf+yunlin.radius;
   yunlin.crossEnd=yunlin.crossHalf+yunlin.radius;
-  yunlin.point=(a,b)=>{
+  function junctionPoint(a,b){
     let z=crossZ(a)+b;
     for(let i=0;i<4;i++)z=crossZ(streetCenter(z)+a)+b;
     return [streetCenter(z)+a,z];
+  }
+  // On the east, the near kerb returns behind the island. The side-road mouth
+  // and the west garden corner keep their bearings. The inverse is used by the walk surface.
+  yunlin.eastReturn=a=>-Math.min(2.86,Math.max(0,-a*.37))*(1-smoothstep(-a,yunlin.mainHalf+2.44,yunlin.mainEnd+3.6));
+  yunlin.point=(a,b)=>junctionPoint(a,b+yunlin.eastReturn(a)*clamp((b-yunlin.crossHalf)/yunlin.radius,0,1));
+  // Both bands are close to perpendicular to the avenue in the nadir photograph.
+  yunlin.crossingPoint=(main,side,across,along=0)=>{
+    if(main)return junctionPoint(across,side*(yunlin.crossEnd-(side>0?.34:.08))+along+.36*across);
+    return yunlin.point(side*(yunlin.mainEnd+.35)+along,across);
   };
+  // The northern tips follow the oblique crossing. The two outer lanes meet its corners at grade.
+  entryWalk.ends={};
+  for(const side of [-1,1]){
+    entryWalk.ends[side]={tip:side<0?-52.60:-52.65,
+      outside:yunlin.point(side*(yunlin.mainHalf+2.44),yunlin.crossEnd)[1]};
+  }
+  entryWalk.farZ=entryWalk.ends[1].outside-.06;
+  // The gate occupies the heads of the two beds. The rows of tall trees begin behind it.
+  entryWalk.trees=[
+    [1,-30.1,-.09,5.87,2.43],[1,-35.2,.21,6.24,2.64],[1,-40.4,-.22,5.52,2.42],
+    [1,-45.4,.14,6.41,2.93],[1,-50.4,-.06,5.84,2.36],[-1,-31.3,.12,4.86,2.10],
+    [-1,-36.8,-.19,5.48,2.56],[-1,-42.1,.09,6.11,2.85],[-1,-48.2,-.16,6.35,2.72],
+  ].map(([side,z,shift,h,r])=>[entryWalk.mid(side,z)+shift,z,h,r,"broadleaf",
+    [.33*Math.cos(z*.86),.29*Math.sin(z*.71)]]);
+  // The fence stops behind the stop lines on both sides of the open intersection.
+  const medianRuns=[[-28.51,yunlin.point(0,yunlin.crossEnd+2.65)[1]],
+    [yunlin.point(0,-yunlin.crossEnd-2.65)[1],-95.0]];
+  const medianBlocks=(x,z)=>medianRuns.some(([a,b])=>z<a+.11 && z>b-.11) && Math.abs(x-streetCenter(z))<.19;
   yunlin.corner=(side,approach,inset=0)=>Array.from({length:13},(_,i)=>{
     const angle=i*Math.PI/24,r=yunlin.radius-inset;
     return yunlin.point(side*(yunlin.mainEnd-r*Math.cos(angle)),approach*(yunlin.crossEnd-r*Math.sin(angle)));
   });
   yunlin.clearance=(x,z)=>{
     if(z< -80 || z> -49 || Math.abs(x)>17)return null;
-    const a=Math.abs(x-streetCenter(z)),b=Math.abs(z-crossZ(x));
+    const offset=x-streetCenter(z),a=Math.abs(offset),shift=yunlin.eastReturn(offset),station=z-crossZ(x);
+    const b=station<=yunlin.crossHalf?Math.abs(station):station>=yunlin.crossEnd+shift?
+      station-shift:yunlin.crossHalf+(station-yunlin.crossHalf)*yunlin.radius/(yunlin.radius+shift);
     if(a>yunlin.mainEnd+3.9 || b>yunlin.crossEnd+.04)return null;
     if(a>=yunlin.mainEnd)return b-yunlin.crossHalf;
     if(b>=yunlin.crossEnd)return a-yunlin.mainHalf;
@@ -98,7 +200,7 @@
   const streetBuildings=[];
   function attachAcademicAvenue() {
     if(inner)return inner;
-    inner=window.CampusAcademicAvenue.create({local,plan,bearing,grade,streetCenter,halfRoad,spline,crossZ,secondCrossZ,nearBuilding});
+    inner=window.CampusAcademicAvenue.create({local,plan,bearing,grade,streetCenter,halfRoad,spline,crossZ,secondCrossZ,nearBuilding,plazaWestRoad});
     for(const item of campus.buildings) {
       if(item.id==="north-gate" || inner.sites.some(s=>s.id===item.id) || ["hydro","water-science","training-hall","gymnasium","library"].includes(item.id)) continue;
       const [x,z]=local(item.x,item.y);
@@ -133,15 +235,16 @@
     return inner?.ground(x,z,result) ?? result;
   }
 
-  // The approach branches off the rose-coloured public footway. Both garden
-  // paths meet the planted, rounded landing on the east shore of the lake.
+  // Both garden paths meet the rounded landing on the east shore of the lake.
   const returnPathJoin=[21.8,-54.3];
   const gardenPaths=[
-    {half:1.03,roadEnd:0,points:spline([[westEdge(-31)+2.44,-31],[14.2,-31.2],[17.6,-32.1],[21.4,-31.5],[25.7,-30.2],
+    // There is a wall with lawn behind it here. The older path under the canopy
+    // starts inside the garden and does not cut across the visible grass or the gate.
+    {half:1.03,points:spline([[18.9,-32.0],[21.4,-31.5],[25.7,-30.2],
       [29,-27],[33,-24.5],[36.9,-23.4],[terrace.x-.8,terrace.z]],86)},
     {half:1.03,roadEnd:-1,points:spline([[terrace.x-.75,terrace.z-.75],[35.3,-26.8],[31.2,-31.3],[27.5,-35.5],
       [24.1,-41],[22.1,-47],returnPathJoin,[19.8,-59.2],[16.7,-60.1],
-      [13.9,-57.5],[11.4,-55.2],[westEdge(-55)+2.44,-55]],128)}
+      [13.9,-57.5],[11.4,-55.2],[gardenEdge(-55),-55]],128)}
   ];
   const bridgePlan=[[790,274.9],[784.3,272.2],[766.8,265.9],[761.8,269.7],[758.2,267.0],[753.5,271.8]];
   const bridgeCourse=spline(bridgePlan.map(p=>local(...p)),130);
@@ -156,9 +259,9 @@
     [61.2,-51.8],[55.2,-57.4],[48.7,-63.5],[41.5,-68.6],[34.4,-71.25],[27.2,-70.9],
     [22.6,-67.5],[19.8,-62.8],[19.45,-58],returnPathJoin],176)};
   function pathHeight(x,z) {
-    const offset=Math.abs(x-streetCenter(z))-halfRoad(z), bank=soil(x,z);
-    const verge=grade(z)+vergeTop(x,z);
-    const join=1-smoothstep(offset,2.57,4.25);
+    const offset=x-gardenEdge(z),bank=soil(x,z);
+    const verge=entryWalk.contains(z)?entryWalk.pavement(x,z):grade(z)+vergeTop(x,z);
+    const join=1-smoothstep(offset,.13,1.81);
     let y=lerp(bank+.078,verge+.005,join);
     const radius=Math.hypot((x-terrace.x)/terrace.rx,(z-terrace.z)/terrace.rz);
     return lerp(terrace.top-.002,y,smoothstep(radius,1.02,1.47));
@@ -210,19 +313,28 @@
   const pathDistance=(x,z)=>gardenSurface(x,z)?.distance??Infinity;
   const bridgeDistance=(x,z)=>x<terrace.x-1 || x>end[0]+2 || z> -17 || z< -38?Infinity:distanceToPaths(x,z,[bridge]);
   function terrain(x,z) {
-    const land=soil(x,z), y=inner?.pathBed(x,z,land) ?? land, path=gardenSurface(x,z);
+    let land=soil(x,z);
+    if(entryWalk.onApproach(x,z)){
+      const dx=x-streetCenter(z),edge=Math.abs(dx)-entryWalk.outer(dx<0?-1:1,z);
+      land=lerp(Math.min(land,grade(z)-.065),land,smoothstep(edge,.10,1.30));
+    }
+    const y=inner?.pathBed(x,z,land) ?? land, path=gardenSurface(x,z);
     if(!path || path.distance>=path.half+.93) return window.CampusNorthGateStreet.terrain(x,z,y);
     return lerp(Math.min(y,path.height-.11),y,smoothstep(path.distance,path.half,path.half+.93));
   }
   function walkHeight(x,z) {
     if(onTerrace(x,z)) return terrace.top;
     if(bridgeDistance(x,z)<.72) return bridgeHeight(x,z);
+    const entry=entryWalk.surface(x,z);
+    if(entry!==null)return entry;
     const offset=Math.abs(x-streetCenter(z))-halfRoad(z);
     if(inner?.bridge(x,z)) return grade(z)+.022;
     const corner=yunlin.clearance(x,z);
     if(corner!==null && corner<=2.44)return grade(z)+(corner<=0?0:vergeTop(x,z));
-    if(offset<=0 || atCross(x,z)) return grade(z);
-    if(offset<2.44) return grade(z)+vergeTop(x,z);
+    if(!entryWalk.onApproach(x,z)){
+      if(offset<=0 || atCross(x,z))return grade(z);
+      if(offset<2.44)return grade(z)+vergeTop(x,z);
+    }
     const yard=inner?.walkingSurface(x,z);
     if(yard!==undefined) return yard;
     const path=gardenSurface(x,z);
@@ -230,6 +342,7 @@
     return terrain(x,z);
   }
   function canWalk(x,z) {
+    if(medianBlocks(x,z))return false;
     const corner=yunlin.clearance(x,z);
     if(corner!==null && corner<=2.44)return true;
     const campusSide=inner.canWalk(x,z);
@@ -248,8 +361,10 @@
   const [bankLookX,bankLookZ]=bankTrail.points[45];
   const [southX,southZ]=bankTrail.points[124];
   const stops={
-    "north-avenue":{place:"大学路北段", hint:"沿树下的彩色步道向前，右侧园路通向文思湖", x:westEdge(-29)+1.18,z:-29,
-      look:[westEdge(-45)+1.05,1.14,-45]},
+    "north-avenue":{place:"大学路北段", hint:"沿绿岛外侧的灰色步道直行，右手的园路通向文思湖", x:entryWalk.pathX(1,-27.5),z:-27.5,
+      look:[entryWalk.pathX(1,-43),.99,-43]},
+    "yunlin-crossing":{place:"大学路 · 云林路口",hint:"沿左手绿岛走到圆头，直行穿过云林路可到科学楼一侧",
+      x:entryWalk.pathX(1,-51),z:-51,look:[yunlin.point(yunlin.mainEnd+.35,0)[0],grade(-68)+.68,-68]},
     "wensi-shore":{place:"文思湖畔",hint:"从休息平台上折桥，过桥后可沿湖岸绕回大学路",
       x:terrace.x-2,z:terrace.z-.55,look:[62,.43,-25]},
     "wensi-bridge":{place:"文思湖 · 折桥上",hint:"沿木桥走到对岸，再顺着岸边小路前行",
@@ -262,6 +377,8 @@
   function region(x,z) {
     if(onTerrace(x,z)) return "wensi-shore";
     if(bridgeDistance(x,z)<.72) return "wensi-bridge";
+    const fromCross=z-crossZ(x);
+    if(z< -49 && fromCross> -9.5 && fromCross<19.5 && Math.abs(x-streetCenter(z))<12.8)return "yunlin-crossing";
     const path=gardenSurface(x,z);
     if(path?.isBank && path.distance<path.half+.16)
       return z<-57 || x<42?"wensi-south-bank":"wensi-west-bank";
@@ -269,11 +386,11 @@
   }
 
   window.CampusNorthApproachGround = {
-    gate, cs, waterLevel, terrace, local, halfRoad, streetCenter,
-    crossZ, secondCrossZ, secondHalf, junctionDistance, vergeTop, westEdge, elevations,yunlin,
+    gate, cs, waterLevel, terrace, local, halfRoad, streetCenter, gateTreeHeight, entryWalk, gardenEdge,
+    crossZ, secondCrossZ, secondHalf, junctionDistance, vergeTop, westEdge, elevations,yunlin,medianRuns,medianBlocks,
     grade, shore, shoreDistance, onTerrace, streetBuildings, nearBuilding, soil,
     gardenPaths, bridge, end, bridgeHeight, bankTrail, gardenSurfaces, pathDistance,
-    bridgeDistance, terrain, walkHeight,
+    bridgeDistance, terrain, walkHeight, plazaWestRoad, plazaWestEdge,
     attachAcademicAvenue, plan, bearing, canWalk, region, stops, stoneOffset,
   };
 })();

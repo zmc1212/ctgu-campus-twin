@@ -1,9 +1,9 @@
 (() => {
   const T=window.THREE, size=64;
 
-  function face() {
+  function face(pixels=size) {
     const canvas=document.createElement("canvas");
-    canvas.width=canvas.height=size;
+    canvas.width=canvas.height=pixels;
     return canvas;
   }
 
@@ -33,16 +33,18 @@
   }
 
   async function loadAtlas(name,mode) {
-    await window.loadCampusAsset("data/reflection-probes.js?v=28e015f2");
+    const mall=name==="ningju";
+    await window.loadCampusAsset(mall?"data/ningju-reflection.js?v=f451a979":"data/reflection-probes.js?v=28e015f2");
     return new Promise((resolve,reject)=>{
       const image=new Image();
       image.onload=()=>{
+        const pixels=image.naturalWidth/3;
         function unpack(direct) {
           const images=Array.from({length:6},(_,i)=>{
-            const source=direct && i<2?1-i:i,canvas=face(),ctx=canvas.getContext("2d");
+            const source=direct && i<2?1-i:i,canvas=face(pixels),ctx=canvas.getContext("2d");
             // Custom GLSL samples a cube directly. Three.js flips X when filtering an uploaded cube.
-            if(direct){ctx.translate(size,0);ctx.scale(-1,1);}
-            ctx.drawImage(image,source%3*size,Math.floor(source/3)*size,size,size,0,0,size,size);
+            if(direct){ctx.translate(pixels,0);ctx.scale(-1,1);}
+            ctx.drawImage(image,source%3*pixels,Math.floor(source/3)*pixels,pixels,pixels,0,0,pixels,pixels);
             return canvas;
           });
           return cube(images,name,T.LinearEncoding);
@@ -50,17 +52,17 @@
         resolve({environment:mode!=="direct"?unpack(false):null,direct:mode!=="environment"?unpack(true):null});
       };
       image.onerror=reject;
-      image.src=window.CampusReflectionProbes[name];
+      image.src=mall?window.CampusNingjuProbe:window.CampusReflectionProbes[name];
     });
   }
 
   function create(requestRender) {
-    const shared=sharedEnvironment(),requested=new Set();
-    let loading=false;
+    const shared=sharedEnvironment(),requested=new Map(),retryAt=new Map();
+    let loading=0;
     const pbr=(material,map)=>{material.envMap=map;material.needsUpdate=true;};
 
     function queue(name,root,select,apply,mode="environment") {
-      if(!root || requested.has(name))return false;
+      if(!root || requested.has(name) || performance.now()<(retryAt.get(name)||0))return false;
       const materials=new Set();
       root.traverse(({material})=>{
         if(Array.isArray(material)){
@@ -68,21 +70,31 @@
         }else if(material && select(material))materials.add(material);
       });
       if(!materials.size)return false;
-      requested.add(name);
-      loading=true;
-      loadAtlas(name,mode).then(maps=>{
+      loading++;
+      const request=loadAtlas(name,mode).then(maps=>{
         for(const material of materials)apply(material,maps);
         requestRender();
       }).catch(()=>{
-        // The shared environment remains active if an atlas cannot be decoded.
-      }).finally(()=>{loading=false;});
+        requested.delete(name);
+        retryAt.set(name,performance.now()+4000);
+      }).finally(()=>{loading--;});
+      requested.set(name,request);
       return true;
+    }
+
+    function prepareNingju(scene) {
+      if(!requested.has("ningju") && performance.now()>=(retryAt.get("ningju")||0)){
+        queue("ningju",scene.getObjectByName("凝聚新天地"),m=>m.userData.ningjuGlazing,
+          (material,{direct})=>material.setNingjuMirror(direct),"direct");
+      }
+      return requested.get("ningju");
     }
 
     function nearNorth(scene,x,z) {
       const apply=(material,maps)=>pbr(material,maps.environment);
       if(z> -33 && Math.abs(x)<26) {
-        queue("gate",scene.getObjectByName("北大门 · 峡尽天开"),m=>m.isMeshStandardMaterial,apply);
+        if(!requested.has("ningju") && x<22 && z> -29 && prepareNingju(scene))return;
+        if(!requested.has("gate"))queue("gate",scene.getObjectByName("北大门 · 峡尽天开"),m=>m.isMeshStandardMaterial,apply);
         return;
       }
       const [,planY]=window.CampusNorthApproachGround.plan(x,z);
@@ -119,7 +131,7 @@
         },"direct");
       }
     }
-    return {shared,nearby};
+    return {shared,nearby,prepareNingju};
   }
 
   window.CampusWalkReflections={create};

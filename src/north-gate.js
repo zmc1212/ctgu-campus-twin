@@ -4,12 +4,20 @@
   // reference frame of the 4096px original. Distances in depth are estimates.
   const photo = { focal:715, horizon:347, x:512, eye:1.87, z:9.55 };
   const stone = { x:-.032, width:5.4, height:1.16, base:.405, front:.37 };
+  // The three noses reach their shallowest depth slightly left of the inscription centre.
+  const treadAxis = -.20;
   const treads = [
-    { half:4.42, front:3.36, bow:.91, top:.086 },
-    { half:3.88, front:2.91, bow:.75, top:.174 },
-    { half:3.51, front:2.37, bow:.70, top:.262 },
+    { half:4.16, front:3.736, bow:.856, top:.193 },
+    { half:3.63, front:3.338, bow:.702, top:.282 },
+    { half:3.25, front:2.899, bow:.649, top:.379 },
   ];
+  function treadFront(step,x) {
+    const u=(x-treadAxis)/step.half;
+    return step.front+step.bow*u*u;
+  }
   const bed = { half:3.78, back:-1.62, front:1.44 };
+  // Trunks at the feet of the wings, triangulated from the two ground views.
+  const clippedTrees = [[-7.31,-17.34,1.15],[7.52,-16.88,1.08]];
   const shopTerrace={back:-12.67,edge:-11.29,start:-11.18,end:.41,top:.361,stepsEnd:-9.68,tread:.155};
   const scans = { slabs:{value:null}, lawn:{value:null} };
   const scansReady = {value:0};
@@ -71,7 +79,8 @@
           return mix(mix(gritHash(i),gritHash(i+vec2(1.,0.)),f.x),
             mix(gritHash(i+vec2(0.,1.)),gritHash(i+vec2(1.)),f.x),f.y);
         }\n`+shader.fragmentShader.replace(
-        "#include <color_fragment>", "#include <color_fragment>\n"+fragment);
+        "#include <color_fragment>", "#include <color_fragment>\n"+fragment+
+          (options.pavingJoint?"\nfloat gatePavingJoint="+options.pavingJoint+";":""));
       if(options.ambient) shader.fragmentShader=shader.fragmentShader.replace("#include <aomap_fragment>",
         `#include <aomap_fragment>
         float skyOpen = gateVisibility(${options.ambient},normalize(gateN));
@@ -92,12 +101,18 @@
   const scenery = window.CampusWalkScenery;
   const ground = window.CampusNorthApproachGround;
   const samples = scenery.textureSet((map, name) => {
-      map.encoding = ["height","roadNormal","markerNormal","wensiDeckNormal"].includes(name) ? T.LinearEncoding : T.sRGBEncoding;
+      map.encoding = ["height","roadNormal","markerNormal","wensiDeckNormal","pavingDetail","stepProfiles","wingStone"].includes(name) ? T.LinearEncoding : T.sRGBEncoding;
       map.anisotropy = 8;
-      if (["flags","risers","tread","turf","rockSide","road","gymGranite","gymCladding","hallRoof","bridgeRubble","bridgeCap","bridgeGranite","markerGrain","scienceFlowers","scienceHedge"].includes(name)) map.wrapS = map.wrapT = T.MirroredRepeatWrapping;
+      if (["flags","risers","tread","turf","foreLawn","rockSide","road","gymGranite","gymCladding","hallRoof","bridgeRubble","bridgeCap","bridgeGranite","markerGrain","scienceFlowers","scienceHedge"].includes(name)) map.wrapS = map.wrapT = T.MirroredRepeatWrapping;
       if (["road","roadNormal","wensiDeck","wensiDeckNormal"].includes(name)) map.wrapS=map.wrapT=T.RepeatWrapping;
+      if (name==="stepProfiles") map.wrapS=T.MirroredRepeatWrapping;
+      if (name==="bedGrass") map.wrapS=map.wrapT=T.MirroredRepeatWrapping;
+      if (name==="wingStone") { map.wrapS=T.MirroredRepeatWrapping; map.wrapT=T.RepeatWrapping; }
+      if (name==="clippedFoliage") map.wrapS=map.wrapT=T.MirroredRepeatWrapping;
   });
-  const materialsReady = samples.load(window.CampusGatePreview);
+  const materialsReady = samples.load({...window.CampusGatePreview,pavingDetail:window.CampusGatePavingDetail,
+    stepProfiles:window.CampusGateStepProfiles,bedGrass:window.CampusGateBedGrass,wingStone:window.CampusGateWingStone,
+    clippedFoliage:window.CampusGateClippedFoliage});
   const sampleMaps = () => samples.maps;
 
   let refinement;
@@ -124,7 +139,7 @@
 
   function refineMaterials() {
     return refinement ??= Promise.all([
-      window.loadCampusAsset("data/north-gate-reference.js?v=2489d75a")
+      window.loadCampusAsset("data/north-gate-reference.js?v=fb348a68")
         .then(() => samples.load(window.CampusGateSamples)),
       refineLighting(),
     ]);
@@ -167,7 +182,14 @@
   }
 
   function panelMaterial(color, architectural=true) {
-    // The original photograph resolves a rectangular joint every six fine courses.
+    // Retain the broad tile pattern at a distance. The gate close-up resolves
+    // ten fine horizontal cuts between the wider horizontal panel joints.
+    const closeStone=architectural?`
+      vec2 wall=vec2(n.x>n.z?gateP.z:gateP.x,gateP.y);
+      vec2 cut=texture2D(wingStone,wall/vec2(.22,.269*.6)).rg;
+      float nearFace=(1.-smoothstep(7.,19.,length(vViewPosition)))*(1.-smoothstep(.64,.84,n.y));
+      diffuseColor.rgb*=1.+nearFace*(.82*(cut.r-.5)-.026*groove);
+      surfaceLift+=nearFace*(.0016*(cut.g-.86)-.00050*groove);`:"";
     return finish(matte(color,{roughness:.76}),architectural?"gate-dressed-stone":"gate-frontage-stone",`
       vec3 n=abs(normalize(gateN));
       vec2 p=n.y>.78 ? gateP.xz : vec2(gateP.x+.94*gateP.z,gateP.y);
@@ -183,25 +205,92 @@
       diffuseColor.rgb*=1.-.21*joint+.075*(panel-.5)+.10*(mineral-.5)+.063*(pit-.5)
                           +.026*groove*(1.-n.y);
       diffuseColor.rgb+=vec3(.006,.002,0.)*mineral;
-      float surfaceLift=.00078*groove*(1.-n.y)-.0018*joint+.00039*pit;`,
-      null,{ambient:architectural?"gateP":null,bump:true});
+      float surfaceLift=.00050*groove*(1.-n.y)-.0011*joint+.00029*pit;`+closeStone,
+      null,{ambient:architectural?"gateP":null,bump:true,textures:architectural?{wingStone:sampleMaps().wingStone}:{}});
   }
 
-  function paving(dark=false) {
-    const maps=sampleMaps();
-    const material=matte(dark?0xe0e1e0:0xfbfcff,{
-      map:dark?maps.risers:maps.flags,roughness:dark?.49:.73,
-    });
-    return finish(material,dark?"north-riser-finish":"north-flagstone-finish",`
+  // The two photographed risers, the horizontal tread and the cut edge each occupy
+  // one quarter of the profile texture. Sample inside each band to exclude its neighbour.
+  function stepRiser(step,base,i) {
+    const upper=i===treads.length-1;
+    return finish(matte(0xffffff,{roughness:.82,envMapIntensity:.13}),"north-riser-"+i,`
+      float along=abs(gateN.x)>.78?gateP.z*sign(gateN.x)+${step.half}:gateP.x;
+      float u=along/4.55+${i===0?".73":".40"};
+      float height=clamp((gateP.y-${base})/${step.top-base},0.,1.);
+      float face=texture2D(stepProfiles,vec2(u,${upper?".002":".252"}+.246*height)).r-.502;
+      float edge=texture2D(stepProfiles,vec2(u,.752+.246*height)).r-.502;
+      float grit=grainField(vec2(along,gateP.y)*185.)-.5;
+      float drop=${step.top}-gateP.y;
+      float lipWidth=${upper?".011":".006"}+.003*grainField(vec2(along*19.,${i}.0));
+      float rim=1.-smoothstep(lipWidth*.45,lipWidth+.002,drop);
+      float under=smoothstep(.001,.008,drop)*(1.-smoothstep(lipWidth,lipWidth+.017,drop));
+      vec3 wall=vec3(.028,.041,.076)*exp2(2.35*face+.22*grit)*(1.-.19*under);
+      vec3 cutStone=${upper?"vec3(.158,.175,.202)":"vec3(.085,.100,.121)"}*exp2(2.1*edge+.31*grit);
+      float joint=smoothstep(.085,.20,-face);
+      diffuseColor.rgb=mix(wall,cutStone,rim);
+      float surfaceLift=.00055*face+.00026*grit-.00055*joint;`,null,
+      {ambient:"gateP",bump:true,pavingJoint:"joint",textures:{stepProfiles:sampleMaps().stepProfiles}});
+  }
+
+  let platformFlags;
+  function platformPaving() {
+    // The close-up resolves the top landing. The group photo shows narrower inlays
+    // below the steps. Stone-to-stone joints fade to their area average at a distance.
+    const top=treads[treads.length-1],bow=top.bow/(top.half*top.half);
+    return platformFlags ??= finish(matte(0xffffff,{map:sampleMaps().flags,roughness:.85,envMapIntensity:.15}),"north-platform-inlays",`
       vec2 p=gateP.xz;
-      float grain=grainField((abs(gateN.y)>.72?p:gateP.xy)*128.);
-      float worn=grainField(p*vec2(.97,2.6));
-      diffuseColor.rgb*=(.966+.071*grain)*(.94+.11*worn);
-      float surfaceLift=.00055*grain;`,null,{
-        uv:dark?"vec2(position.x/5.60+.50+position.z*.06,position.y/.087)"
-               :"vec2(position.x/5.10+.50,1.-(position.z-4.18)/1.27)",
-        ambient:"gateP",bump:true
-      });
+      float arcX=p.x-(${treadAxis});
+      float upper=step(.35,gateP.y),lip=${top.front}+${bow}*arcX*arcX;
+      float bayWidth=mix(.43,.42,upper),course=mix(.282,.242,upper);
+      float bay=p.x/bayWidth,offset=(fract(bay+.5)-.5)*bayWidth;
+      float halfInset=mix(.047,.065,upper);
+      float xFoot=max(.001,fwidth(p.x)),zFoot=max(.001,fwidth(p.y));
+      float edge=abs(offset)-halfInset;
+      float band=clamp(.5-edge/xFoot,0.,1.);
+      band=mix(band,2.*halfInset/bayWidth,smoothstep(.48,.92,xFoot/bayWidth));
+      float slabRow=(p.y-mix(4.18,1.67,upper))/course;
+      float settRow=slabRow*.5+.5*mod(floor(bay+.5),2.);
+      vec2 row=vec2(slabRow,settRow),pitch=vec2(course,2.*course);
+      vec2 seamGrain=vec2(grainField(vec2(p.x*16.,floor(slabRow+.5))),
+                          grainField(vec2(p.x*22.,floor(settRow+.5)+17.)))-.5;
+      vec2 dist=abs((fract(row+.5)-.5)*pitch+.004*seamGrain);
+      vec2 halfGap=vec2(.0107,.0070)+.003*seamGrain;
+      vec2 shoulder=halfGap+vec2(.0075,.0045);
+      vec2 unresolved=smoothstep(vec2(.48),vec2(.92),zFoot/pitch);
+      vec2 cuts=clamp((halfGap+.5*zFoot-dist)/zFoot,vec2(0.),min(vec2(1.),2.*halfGap/zFoot));
+      vec2 worn=clamp((shoulder+.5*zFoot-dist)/zFoot,vec2(0.),min(vec2(1.),2.*shoulder/zFoot));
+      cuts=mix(cuts,2.*halfGap/pitch,unresolved);
+      worn=mix(worn,2.*shoulder/pitch,unresolved);
+      float jointZ=mix(cuts.x,cuts.y,band);
+      float crossDist=mix(dist.x,dist.y,band);
+      float jointX=clamp((.0025+.5*xFoot-abs(edge))/xFoot,0.,min(1.,.005/xFoot));
+      float edging=upper*max(1.-smoothstep(.064,.074,abs(p.y-${bed.front+.07})),
+                              1.-smoothstep(.030,.041,abs(lip-p.y)));
+      float copingCut=abs(fract(p.x/.60+.5)-.5)*.60;
+      float joint=mix(max(jointX,jointZ),clamp((.003+.5*xFoot-copingCut)/xFoot,0.,min(1.,.006/xFoot)),edging);
+      float wornJoint=mix(max(jointX,mix(worn.x,worn.y,band)),joint,edging);
+      float slab=gritHash(vec2(floor(bay),floor(slabRow)));
+      float sett=gritHash(vec2(floor(bay+.5),floor(settRow)+71.));
+      float crystal=(grainField(p*153.)-.5)*exp(-78.*max(xFoot,zFoot));
+      float mineral=.50*(grainField(p*8.)-.5)+.50*(grainField(p*27.)-.5);
+      float scan=clamp(dot(diffuseColor.rgb,vec3(.26,.60,.14))-.40,-.23,.30);
+      vec2 paleCell=vec2(floor(bay),floor(slabRow)),greyCell=vec2(floor(bay+.5),floor(settRow));
+      float inset=halfInset/bayWidth;
+      vec2 paleUV=vec2(clamp((fract(bay)-inset)/(1.-2.*inset),0.,1.),fract(slabRow));
+      vec2 greyUV=vec2(clamp(offset/(2.*halfInset)+.5,0.,1.),fract(settRow));
+      float paleFace=texture2D(pavingDetail,(mod(paleCell,4.)+.013+.974*paleUV)*.25).r-.5;
+      float greyFace=texture2D(pavingDetail,(mod(greyCell,4.)+.013+.974*greyUV)*.25).g-.5;
+      vec3 pale=vec3(.274,.332,.449)*(1.+.13*(slab-.5)+.22*mineral+.14*scan+2.24*paleFace);
+      vec3 grey=vec3(.119,.144,.195)*(1.+.29*(sett-.5)+.33*mineral+.21*scan+2.12*greyFace);
+      float edgeWear=(1.-smoothstep(.002,.020,min(abs(edge),crossDist)))*(.32+.68*grainField(p*23.));
+      vec3 stoneColor=mix(mix(pale,grey,band),vec3(.197,.217,.247)*(1.+.32*mineral+.80*greyFace),edging);
+      float lipBand=upper*(1.-smoothstep(.011,.035,abs(lip-p.y)));
+      float cutFace=texture2D(stepProfiles,vec2(.40+p.x/4.55,.875)).r-.502;
+      stoneColor=mix(stoneColor,vec3(.193,.213,.244)*exp2(1.9*cutFace+.35*crystal),lipBand);
+      diffuseColor.rgb=stoneColor*(1.+.12*crystal)*(1.-.42*joint-.16*wornJoint-.14*edgeWear);
+      float surfaceLift=.00042*crystal+.00036*mineral-.0008*joint;`,null,
+      {uv:"position.xz/vec2(2.73,1.67)",ambient:"gateP",bump:true,pavingJoint:"joint",
+       textures:{pavingDetail:sampleMaps().pavingDetail,stepProfiles:sampleMaps().stepProfiles}});
   }
 
   function grassMaterial() {
@@ -211,10 +300,33 @@
       float variation=grainField(p*1.26)*.56+grainField(p*3.7)*.44;
       vec3 shoots=texture2D(gateScan,p/.83).rgb;
       float cover=smoothstep(.26,.72,variation);
-      vec3 grass=mix(vec3(.088,.198,.023),vec3(.275,.269,.052),cover*.81);
+      vec3 grass=mix(vec3(.033,.119,.038),vec3(.135,.224,.061),cover*.86);
       float fibers=clamp(.56+.97*dot(shoots,vec3(.28,.58,.14)),.61,1.33);
       diffuseColor.rgb=mix(diffuseColor.rgb,grass,.78)*mix(1.,fibers,scanReady)*(.89+.23*cover);`,
       "lawn",{uv:"vec2(position.x/1.82+position.z*.31,position.z/1.36)",ambient:"gateP"});
+  }
+
+  function inscriptionGrass() {
+    return finish(matte(0xffffff,{map:sampleMaps().bedGrass,roughness:1,envMapIntensity:.07}),"north-inscription-grass",`
+      vec2 p=gateP.xz;
+      float blades=texture2D(gateScan,p/.57).g;
+      vec2 outside=max(abs(p-vec2(${stone.x},.015))-vec2(${stone.width*.5},.355),0.);
+      float besideStone=1.-smoothstep(.02,.30,length(outside));
+      float soil=grainField(p*5.7)*.46+.54*grainField(p*2.6+3.);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.063,.098,.043),.16);
+      diffuseColor.rgb*=vec3(.59,.68,.74)*(.82+.33*soil)*mix(1.,.81+.56*blades,scanReady);
+      diffuseColor.rgb*=1.-.15*besideStone;`,"lawn",
+      {uv:"vec2(position.x/1.89+.11*sin(position.z*2.1),position.z/.51+.18*sin(position.x*2.3+position.z*.7))",ambient:"gateP"});
+  }
+
+  function wingTreeBed() {
+    const centers=clippedTrees.map(([x,z])=>`vec2(${x},${z})`);
+    return finish(matte(0xabb09d,{map:sampleMaps().bedGrass,roughness:1,envMapIntensity:.05}),"north-wing-tree-bed",`
+      vec2 p=gateP.xz,root=p-(p.x<0.?${centers[0]}:${centers[1]});
+      float grit=.58*grainField(p*91.)+.42*grainField(p*27.);
+      float soil=1.-smoothstep(.075,.29+.10*grainField(p*8.),length(root*vec2(1.,1.2)));
+      diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.73,.79,.67),vec3(.045,.035,.024),soil*.88);
+      diffuseColor.rgb*=.74+.46*grit;`,null,{uv:"position.xz/vec2(.57,.29)",ambient:"gateP"});
   }
 
   function stonePoint(x,y) {
@@ -313,7 +425,7 @@
     rock.name="北门校名石";rock.position.set(stone.x,stone.base,0);group.add(rock);
     const face=new T.Shape(rockShell(rock,granite)), islands=[], floors=[];
     const walls=[], wallColors=[], wallUV=[], wallIndices=[];
-    const depth=.015;
+    const depth=.012;
     for (const rings of window.CampusGateInscription) {
       let floor;
       rings.forEach((coords,ringIndex)=>{
@@ -330,7 +442,7 @@
           const width=.0052*(.93+.07*Math.sin(p.x*88+p.y*16));
           const inset=p.clone().addScaledVector(inward,width);
           bottom.push(inset);
-          for(const [t,d,light] of [[0,0,.89],[.27,.16,.74],[.82,.72,.58],[1,1,.68]]) {
+          for(const [t,d,light] of [[0,0,.92],[.27,.16,.84],[.82,.72,.72],[1,1,.77]]) {
             const q=p.clone().lerp(inset,t);
             walls.push(q.x,q.y,stone.front-d*depth);
             wallUV.push(q.x/stone.width+.5,q.y/stone.height);
@@ -356,15 +468,55 @@
     mesh(rock,"石刻槽壁",grooves,edgePaint);
     const paint=new T.ShapeGeometry(floors);faceUV(paint);
     mesh(rock,"三峡大学 · 凹刻朱漆",paint,red).position.z=stone.front-depth;
-    const footing=matte(0x959e9e,{roughness:.71});
+    const footing=finish(matte(0x536275,{roughness:.88,envMapIntensity:.10}),"north-inscription-footing",`
+      float weather=grainField(gateP.xz*27.+gateP.y*4.);
+      float soil=1.-smoothstep(-.014,.002,gateP.y);
+      diffuseColor.rgb*=.76+.20*weather+.17*smoothstep(-.012,.015,gateP.y);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.72,.76,.66),soil);`);
     for (const x of [-1.72,0,1.71]) {
       const plate=block(rock,"石前浅灰压块",footing,x,.014,.411,.67,.034,.17);
       plate.rotation.x=.026;
     }
   }
 
+  function inscriptionLights(group) {
+    const fittings=new T.Group();
+    fittings.name="校名石前投光灯";group.add(fittings);
+    const {box,put,flush}=window.CampusGeometry.batch(fittings);
+    const metal=matte(0x283443,{metalness:.27,roughness:.66});
+    const grille=matte(0x536477,{metalness:.28,roughness:.58});
+    const lens=matte(0x6d807b,{metalness:.29,roughness:.24});
+    metal.name="地灯底座与灯壳";grille.name="地灯散热片";lens.name="朝向题字的地灯镜面";
+    const housing=new T.LatheGeometry([[0,-.028],[.036,-.028],[.043,-.026],[.046,-.019],
+      [.048,.011],[.050,.017],[.050,.022],[.046,.027],[.041,.027]].map(([r,y])=>point(r,y)),32);
+    const trim=new T.TorusGeometry(.042,.0025,7,32);trim.rotateX(Math.PI/2);
+    const fin=new T.BoxGeometry(1,1,1),glass=new T.CircleGeometry(.041,32);
+    const aim=new T.Vector3(0,.51,-.86).normalize();
+    const axis=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),aim);
+    const face=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),aim);
+    for(const [x,z] of [[-1.22,1.20],[-.43,1.25],[.42,1.21],[1.22,1.32]]) {
+      const y=stone.base+.084;
+      const at=(side,axial,vertical=0)=>[x+side,y+aim.y*axial-aim.z*vertical,z+aim.z*axial+aim.y*vertical];
+      box(metal,x,stone.base+.006,z,.080,.012,.059);
+      for(const side of [-1,1])box(metal,x+side*.048,y-.038,z,.007,.077,.013);
+      put(housing,metal,[x,y,z],[1,1,1],axis);
+      put(trim,grille,at(0,-.028),[1,1,1],axis);
+      put(trim,grille,at(0,.026),[1.04,1,1.04],axis);
+      put(glass,lens,at(0,.028),[1,1,1],face);
+      // The public side of each head shows cooling fins either side of a horizontal cover.
+      for(let i=-4;i<=4;i++) {
+        const side=i*.0084,h=2*Math.sqrt(.041**2-side**2);
+        put(fin,grille,at(side,-.033),[.0029,.012,h],axis);
+      }
+      put(fin,metal,at(0,-.039,-.004),[.066,.011,.029],axis);
+    }
+    flush();
+  }
+
   function walkHeight(x,z) {
     if(z< -18) return ground.walkHeight(x,z);
+    const lobby=window.CampusNingju.stairHeight(x,z);
+    if(lobby!==null)return lobby;
     const terrace=shopTerrace;
     if(z>terrace.start && z<terrace.end && x>terrace.back && x<terrace.edge) return terrace.top;
     if(z>terrace.start && z<terrace.stepsEnd && x>=terrace.edge && x<terrace.edge+3*terrace.tread) {
@@ -375,56 +527,99 @@
     for(let i=treads.length-1;i>=0;i--) {
       const step=treads[i];
       const broad=Math.max(step.half,bed.half+.17);
-      const half=T.MathUtils.lerp(broad,step.half,T.MathUtils.clamp((z-1.5)/(step.front+step.bow-1.5),0,1));
-      if(Math.abs(x)<=half && z>=-2.0 && z<=step.front+step.bow*(x/step.half)**2) return step.top;
+      const end=treadFront(step,x<0?-step.half:step.half);
+      const half=T.MathUtils.lerp(broad,step.half,T.MathUtils.clamp((z-1.5)/(end-1.5),0,1));
+      if(Math.abs(x)<=half && z>=-2.0 && z<=treadFront(step,x)) return step.top;
     }
     return window.CampusNorthGateStreet.floor(x,z);
   }
 
+  function shapeStepLip(geometry,step,i) {
+    const profile=window.CampusGateLipHeights[i===2?0:1];
+    const points=geometry.attributes.position;
+    for(let j=0;j<points.count;j++) {
+      const x=points.getX(j),y=points.getY(j),z=points.getZ(j);
+      const fromFront=Math.abs(treadFront(step,x)-z);
+      if(fromFront>.025 || y<step.top-.025) continue;
+      const weight=(1-T.MathUtils.smoothstep(fromFront,.006,.025))*(1-T.MathUtils.smoothstep(step.top-y,.006,.025));
+      const u=x/4.55+(i===0?.73:.40);
+      const s=(1-Math.abs(1-T.MathUtils.euclideanModulo(u,2)))*(profile.length-1);
+      const a=Math.floor(s),wear=T.MathUtils.lerp(profile[a],profile[Math.min(a+1,profile.length-1)],s-a);
+      // In this close-up one pixel covers a few millimetres at the front of the steps.
+      const nick=Math.min(0,wear-.35)*.0024;
+      // The cap triangulation spans the full tread. Keep its walking plane level
+      // and limit vertical wear to the outside bevel, where the stone is exposed.
+      points.setY(j,y+weight*nick*T.MathUtils.smoothstep(step.top-y,.0004,.0045));
+      points.setZ(j,z+weight*(.004+nick));
+    }
+    geometry.computeVertexNormals();
+  }
+
   function steps(group) {
-    const flags=paving(),riser=paving(true), radius=.006;
+    const flags=platformPaving(), radius=.006;
     for(const [i,step] of treads.entries()) {
       const broad=Math.max(step.half,bed.half+.17);
       const outline=[point(-broad,-1.5),point(-broad,2),point(broad,2),point(broad,-1.5)];
       for(let j=0;j<=112;j++) {
-        const t=1-j/56;
-        outline.push(point(t*step.half,-(step.front+step.bow*t*t)));
+        const x=(1-j/56)*step.half;
+        outline.push(point(x,-treadFront(step,x)));
       }
-      const base=i?treads[i-1].top:0;
+      const base=i?treads[i-1].top:window.CampusNorthGateStreet.islandTop;
       const g=new T.ExtrudeGeometry(new T.Shape(outline),{depth:step.top-base-radius*2,
         bevelEnabled:true,bevelSegments:5,bevelSize:radius,bevelThickness:radius});
       g.rotateX(-Math.PI/2);g.translate(0,base+radius,0);
+      shapeStepLip(g,step,i);
       let cap=flags;
       if(i<2) {
         const side=step.bow/(step.half*step.half);
-        cap=finish(matte(0xf4f5f3,{map:sampleMaps().tread,roughness:.46,envMapIntensity:.48}),
-          "north-honed-tread-"+i,"",null,{ambient:"gateP",
-            uv:`vec2(position.x/5.60+.50,(position.z-${step.front}-${side}*position.x*position.x)/.49+1.)`});
+        const behind=treads[i+1],backBend=behind.bow/(behind.half*behind.half);
+        cap=finish(matte(0xffffff,{roughness:.73,envMapIntensity:.20}),
+          "north-honed-tread-"+i,`
+            float u=.40+gateP.x/4.55+${i===0?".28":".0"};
+            float arcX=gateP.x-(${treadAxis});
+            float front=${step.front}+${side}*arcX*arcX-gateP.z;
+            float span=max(.15,${step.front-behind.front}+(${side-backBend})*arcX*arcX);
+            float depth=clamp(front/span,0.,1.);
+            float face=texture2D(stepProfiles,vec2(u,.502+.246*depth)).r-.502;
+            float edge=texture2D(stepProfiles,vec2(u,.87)).r-.502;
+            float grain=grainField(gateP.xz*156.)-.5;
+            float width=.008+.011*grainField(vec2(gateP.x*8.,${i}.0));
+            float rim=1.-smoothstep(.002,width,front);
+            float joint=smoothstep(.075,.19,-face);
+            float toe=1.-.24*smoothstep(.58,1.,depth);
+            vec3 tread=vec3(.064,.074,.094)*exp2(1.96*face+.19*grain)*toe;
+            diffuseColor.rgb=mix(tread,vec3(.094,.107,.130)*exp2(1.7*edge+.33*grain),rim);
+            float surfaceLift=.00059*face+.00024*grain-.00052*joint;`,null,
+          {ambient:"gateP",bump:true,pavingJoint:"joint",textures:{stepProfiles:sampleMaps().stepProfiles}});
       }
-      mesh(group,"北门弧形踏步"+(i+1),smoothSeams(g),[cap,riser]);
+      mesh(group,"北门弧形踏步"+(i+1),smoothSeams(g),[cap,stepRiser(step,base,i)]);
     }
-    const curb=finish(matte(0xafb6b2,{roughness:.66}),"north-curb",`
+    const curb=finish(matte(0x747c80,{roughness:.83,envMapIntensity:.12}),"north-curb",`
       vec2 p=vec2(gateP.x+gateP.z,gateP.y);
       float line=1.-smoothstep(.002,.009+fwidth(p.x),abs(fract(p.x/.61+.5)-.5));
-      diffuseColor.rgb*=.92+.18*grainField(p*27.)-.32*line;`);
+      diffuseColor.rgb*=.76+.24*grainField(p*27.)-.32*line;`);
     const curbShape=new T.Shape([point(-bed.half,-bed.front),point(-bed.half,-bed.back),
       point(bed.half,-bed.back),point(bed.half,-bed.front)]);
-    const edging=new T.ExtrudeGeometry(curbShape,{depth:.135,bevelSize:.008,bevelThickness:.006,bevelSegments:4});
-    edging.rotateX(-Math.PI/2);edging.translate(0,.261,0);mesh(group,"种植池石边",smoothSeams(edging),curb);
+    const deck=treads.at(-1).top;
+    const edging=new T.ExtrudeGeometry(curbShape,{depth:stone.base-deck-.019,bevelSize:.008,bevelThickness:.006,bevelSegments:4});
+    edging.rotateX(-Math.PI/2);edging.translate(0,deck+.006,0);mesh(group,"种植池石边",smoothSeams(edging),curb);
     const turf=new T.PlaneGeometry(bed.half*2-.10,bed.front-bed.back-.10);
     turf.rotateX(-Math.PI/2);turf.translate(0,stone.base,(bed.front+bed.back)/2);
-    mesh(group,"校名石草台",turf,grassMaterial());
+    mesh(group,"校名石草台",turf,inscriptionGrass());
     const tips=[], tones=[], indices=[], shade=new T.Color();
-    const greens=[0x869147,0x849745,0x92964b,0x999848,0x839046,0xa3a354];
+    const greens=[[.027,.070,.021],[.040,.097,.033],[.053,.104,.035],[.038,.067,.028],[.074,.090,.044]];
     const rng=T.MathUtils.seededRandom;
     rng(38495);
     for(let i=0;i<3350;i++) {
-      const x=(rng()-.5)*(bed.half*2-.14), z=bed.back+.07+rng()*(bed.front-bed.back-.14);
+      const x=(rng()-.5)*(bed.half*2-.14);
+      const fringe=i%13===0 && Math.sin(x*5.4+1.6*Math.sin(x*2.3))>.18;
+      const z=fringe ? bed.front-.052+.013*Math.sin(x*8.3)+.019*(rng()-.5)
+                     : bed.back+.06+rng()*(bed.front-bed.back-.12);
       if(Math.abs(x-stone.x)<stone.width*.49 && Math.abs(z)<.30) continue;
-      shade.setHex(greens[Math.floor(rng()*greens.length)]);
+      shade.setRGB(...greens[Math.floor(rng()*greens.length)]);
       for(let j=0;j<4;j++) {
-        const a=rng()*Math.PI*2, dx=Math.cos(a), dz=Math.sin(a), w=.0016+rng()*.0017;
-        const h=.009+rng()*.016, y=stone.base-.002, k=tips.length/3;
+        const a=rng()*Math.PI*2, dx=Math.cos(a), dz=Math.sin(a), w=.0015+rng()*.0018;
+        const h=.009+rng()*(fringe ? .020 : .025), y=stone.base-.002, k=tips.length/3;
         const mx=x+dx*h*.27,mz=z+dz*h*.27;
         tips.push(x-w*dz,y,z+w*dx, x+w*dz,y,z-w*dx,
           mx-w*.72*dz,y+h*.68,mz+w*.72*dx, mx+w*.72*dz,y+h*.68,mz-w*.72*dx,
@@ -451,23 +646,23 @@
   }
 
   function wingGeometry(group) {
-    const limestone=panelMaterial(0xd2b789), light=panelMaterial(0xe2c9a2), warm=panelMaterial(0xd0ac76);
-    const cutFace=panelMaterial(0xd3bab0), portico=panelMaterial(0xe3c6a4), lowWall=panelMaterial(0xe7ceb0);
-    const soffit=panelMaterial(0xbba27c), reveal=panelMaterial(0xffebc4);
-    const leftReturn=panelMaterial(0xe3c69c), rightReturn=panelMaterial(0xe4bd83), jamb=panelMaterial(0xc29c69);
-    reveal.emissive.setHex(0x96805c);reveal.emissiveIntensity=.16;
+    const limestone=panelMaterial(0x968e83), light=panelMaterial(0x978e86), warm=panelMaterial(0x898985);
+    const cutFace=panelMaterial(0x939084), portico=panelMaterial(0xdcc8ac), lowWall=panelMaterial(0xdfcdb3);
+    const soffit=panelMaterial(0xb0a18c), reveal=panelMaterial(0xc9bca7);
+    const leftReturn=panelMaterial(0xc0b19d), rightReturn=panelMaterial(0xcebc9f), jamb=panelMaterial(0xb5a189);
+    reveal.emissive.setHex(0x96805c);reveal.emissiveIntensity=.07;
     const occupied=[];
-    const project=(u,z)=>(u-photo.x)*(photo.z-z)/photo.focal;
+    const project=(u,z)=>(u-photo.x)*(photo.z-z)/photo.focal+(u<photo.x?.64:-.88);
     const height=(v,z)=>v==null?0:photo.eye+(photo.horizon-v)*(photo.z-z)/photo.focal;
-    // The low walls run back towards campus. Solve the photo ray against their
-    // vertical planes, so both their real width and their receding bases agree.
+    // Ground-plane endpoints come from the registered aerial. Use the ground
+    // photograph to distribute the openings and measure heights on each wall.
     function rakedWall(name,points,anchors,thickness,material,foot) {
-      const [[u0,z0],[u1,z1]]=anchors.sort((a,b)=>a[0]-b[0]);
-      const origin=new T.Vector3(project(u0,z0),0,z0);
-      const along=new T.Vector3(project(u1,z1)-origin.x,0,z1-z0).normalize();
+      const [[u0,x0,z0],[u1,x1,z1]]=anchors.sort((a,b)=>a[0]-b[0]);
+      const origin=new T.Vector3(x0,0,z0),length=Math.hypot(x1-x0,z1-z0);
+      const along=new T.Vector3((x1-x0)/length,0,(z1-z0)/length);
       const normal=new T.Vector3(-along.z,0,along.x);
       const transform=new T.Matrix4().makeBasis(along,new T.Vector3(0,1,0),normal).setPosition(origin);
-      const metric=u=>{const k=(u-photo.x)/photo.focal;return (k*(photo.z-z0)-origin.x)/(along.x+k*along.z);};
+      const metric=u=>{const t=(u-u0)/(u1-u0);return length*t*(photo.z-z0)/(photo.z-z1+t*(z1-z0));};
       const shape=new T.Shape(points.map(([u,v])=>{
         const x=metric(u);
         return point(x,height(v,z0+along.z*x));
@@ -483,11 +678,12 @@
       }));
     }
     for(const [side,blades] of [[-1,[
-      [-16.5,318,374,284,392,light],[-15.3,311,355,297,379,limestone],[-14.2,303,344,311,365,warm]]],
-      [1,[[-16.5,734,630,286,648,warm],[-15.3,735,636,285,662,limestone],[-14.2,737,647,284,679,cutFace]]]]) {
+      [-25.70,368,284,392,light],[-23.55,355,297,379,limestone],[-21.55,344,311,365,warm]]],
+      [1,[[-25.70,630,286,648,warm],[-23.55,640,285,662,limestone],[-21.55,654,284,679,cutFace]]]]) {
       const name=side<0?"东翼":"西翼", opening=-side;
-      for(const [i,[z,outer,top,v,foot,mat]] of blades.entries()) {
-        const baseX=project(outer,z), end=point(project(foot,z),0);
+      for(const [i,[z,top,v,foot,mat]] of blades.entries()) {
+        const bed=ground.entryWalk;
+        const baseX=bed.mid(side,z)+side*bed.half(side,z),end=point(project(foot,z),0);
         const start=point(project(top,z),height(v,z));
         const curve=new T.CubicBezierCurve(start,point(project(top-.5,z),height(v+24,z)),
           point(project(foot-1.2,z),height(367,z)),end);
@@ -505,6 +701,28 @@
           pos.setXYZ(j,pos.getX(j)+curveInPlan,pos.getY(j),z+localZ);
         }
         g.computeVertexNormals();mesh(group,name+" · 层叠坝体",smoothSeams(g),[mat,side<0?leftReturn:rightReturn]);
+        if(side===1 && i===blades.length-1) {
+          // The crest is on the flat front of the outermost west blade.
+          // Position and diameter are relative to the panel in the university portrait.
+          const center=T.MathUtils.lerp(start.x,baseX,.54);
+          const badge=new T.Group();badge.name="北门西翼校徽";
+          badge.position.set(center,start.y*.792,z+.004);group.add(badge);
+          const radius=.39;
+          const profile=[point(0,0),point(radius*.965,0),point(radius,.012),
+            point(radius,.042),point(radius*.978,.054),point(0,.054)];
+          const rim=new T.LatheGeometry(profile,64);rim.rotateX(Math.PI/2);
+          mesh(badge,"校徽金属包边",rim,matte(0x80938e,{metalness:.65,roughness:.36}));
+          const enamel=matte(0xffffff,{map:sampleMaps().wingSeal,roughness:.44,metalness:.08});
+          mesh(badge,"西翼校徽搪瓷面",new T.CircleGeometry(radius*.975,64),enamel).position.z=.055;
+          const metal=matte(0xb8b5a9,{metalness:.51,roughness:.46});
+          metal.name="西翼压顶金属细杆";
+          const rails=window.CampusGeometry.batch(group);
+          const y=start.y+.071, depth=z-.12;
+          const posts=[.025,.185,.345,.505,.665,.825,.968].map(t=>T.MathUtils.lerp(start.x,baseX,t));
+          for(const x of posts) rails.rod(metal,[x,start.y,depth],[x,y,depth],.005);
+          rails.rod(metal,[posts[0],y,depth],[posts.at(-1),y,depth],.0055);
+          rails.flush();
+        }
         const lo=Math.min(baseX,end.x), hi=Math.max(baseX,end.x);
         occupied.push([[lo,z],[hi,z],[hi+.17*opening,z-thick],[lo+.17*opening,z-thick]]);
         // A dressed return rounds from the cut face into the recessed side.
@@ -530,16 +748,17 @@
       }
       const reflect=u=>side<0?u:1043-u;
       const wall=(label,points,anchors,d,material,foot)=>rakedWall(name+label,points.map(([u,v])=>[reflect(u),v]),
-        anchors.map(([u,z])=>[reflect(u),z]),d,material,foot.map(reflect));
+        anchors.map(([u,offset,z])=>[reflect(u),side*offset,z]),d,material,foot.map(reflect));
       const low=[[123,null],[123,374],[224,342],[224,null]];
       for(const x of [211,200,189,178,166])
         low.push([x+4.1,null],[x+4.1,371+(207-x)*.21],[x,371.5+(207-x)*.21],[x,null]);
-      wall(" · 外侧斜墙",low,[[123,side<0?-10.7:-9.25],[224,-15.15]],.44,lowWall,[123,224]);
+      const east=side<0;
+      wall(" · 外侧斜墙",low,[[123,east?13.23:12.47,-13.73],[224,east?13.65:12.70,-29.46]],.44,lowWall,[123,224]);
       wall(" · 折面门廊",[[218,null],[218,330],[225,318.5],[266,320],[283,330],[304,331],
-        [304,345],[255,345],[255,null]],[[218,-14.16],[304,-15.34]],1.87,portico,[218,255]);
+        [304,345],[255,345],[255,null]],[[218,east?12.12:11.72,-23.54],[304,east?8.72:9.03,-23.60]],2.18,portico,[218,246]);
       const inner=[[249,null],[249,345],[307,345],[307,null]];
       for(const x of [299,292,285,278,266,260]) inner.push([x+2.8,null],[x+2.8,360],[x,360],[x,null]);
-      wall(" · 廊下石墙",inner,[[249,-16.25],[307,-19.35]],.86,soffit,[249,307]);
+      wall(" · 廊下石墙",inner,[[249,east?12.11:11.54,-19.36],[307,east?12.03:11.61,-35.40]],.63,soffit,[249,307]);
     }
     return occupied;
   }
@@ -549,17 +768,11 @@
       template=new T.Group();template.name="北大门 · 峡尽天开";
       steps(template);inscription(template);
       template.userData.walls=wingGeometry(template);
+      inscriptionLights(template);
+      window.plantCampusGateTopiary(template,clippedTrees,wingTreeBed(),sampleMaps().clippedFoliage);
       template.traverse(part=>{part.userData.landmark="north-gate";});
     }
     return template.clone(true);
-  }
-
-  function groundStrip(group,name,material,x1,x2,z1,z2,y=0,tile=2) {
-    const g=new T.PlaneGeometry(x2-x1,z2-z1);
-    g.rotateX(-Math.PI/2);g.translate((x1+x2)/2,y,(z1+z2)/2);
-    const pos=g.attributes.position, uv=g.attributes.uv;
-    for(let i=0;i<pos.count;i++) uv.setXY(i,pos.getX(i)/tile,pos.getZ(i)/tile);
-    const slab=mesh(group,name,g,material);slab.castShadow=false;return slab;
   }
 
   function streetCycles(scene) {
@@ -603,27 +816,9 @@
     return layout.flatMap(([x,z,yaw])=>[-.26,0,.26].map(u=>[x+u*Math.cos(yaw),z-u*Math.sin(yaw),.174]));
   }
 
-  function streetFront(scene) {
-    const brick=panelMaterial(0xc49c84,false), offwhite=matte(0xe8ded2);
-    const shadeBrick=brick.onBeforeCompile;
-    brick.onBeforeCompile=shader=>{
-      shadeBrick.call(brick,shader);
-      shader.vertexShader=shader.vertexShader.replace("gateP=position;",`
-        #ifdef USE_INSTANCING
-          gateP=(instanceMatrix*vec4(position,1.)).xyz;
-        #else
-          gateP=position;
-        #endif
-      `);
-    };
-    const frontage=new T.Group();frontage.name="北门邻街商铺与遮阳篷";scene.add(frontage);
+  function shopLanding(scene) {
+    const frontage=new T.Group();frontage.name="凝聚新天地临街露台";scene.add(frontage);
     const {box,flush}=window.CampusGeometry.batch(frontage);
-    const boards=[0xc07a63,0x98625c,0xd2a489,0xab7475,0xb08965].map(c=>matte(c));
-    const glass=matte(0x686e66,{roughness:.15,metalness:.53,envMapIntensity:.95});
-    const rail=matte(0x756e60,{roughness:.49,metalness:.32});
-    const trim=matte(0xb2aea2), shade=matte(0x645345), pale=matte(0xdacfba);
-    const awning=[0xcbbca6,0xa24c46].map(color=>matte(color,{side:T.DoubleSide}));
-    const cloth=[[],[]];
     const deck=matte(0xb8b2a1,{name:"凝聚新天地灰石露台",map:scans.slabs.value});
     const railing=matte(0x8faaa8,{name:"凝聚新天地露台玻璃栏板",transparent:true,opacity:.30,
       roughness:.27,metalness:.18,side:T.DoubleSide,depthWrite:false});
@@ -647,65 +842,6 @@
     box(deckRail,(terrace.back+terrace.edge)*.5,capY,terrace.end-.036,terrace.edge-terrace.back,.032,.043);
     box(railing,(terrace.back+terrace.edge)*.5,terrace.top+.222,terrace.end-.038,
       terrace.edge-terrace.back,.335,.014);
-    // The street frontage is cropped by the left edge of the selected photo.
-    // Deep window openings and the ground-floor shop fronts remain visible on turning.
-    const facade=-12.15;
-    box(brick,facade-2.91,4.18,-5.4,4.70,8.36,12.2);
-    for(let level=0;level<4;level++) {
-      const y=1.05+level*2.04;
-      box(offwhite,facade-.12,y+.97,-5.4,.97,.14,12.45);
-      box(shade,facade+.22,y+.86,-5.4,.18,.055,12.36);
-      for(let j=0;j<6;j++) {
-        const z=-10.45+j*2.03;
-        box(shade,facade-.46,y,z,.23,1.49,1.84);
-        box(glass,facade-.33,y+.03,z,.03,1.25,1.62);
-        box(trim,facade-.30,y+.03,z,.038,1.25,.035);
-        box(pale,facade-.20,y-.61,z,.42,.068,1.80);
-        box(brick,facade-.24,y,z-.98,.65,2.03,.13);
-        if(j%2===0)box(offwhite,facade+.14,y,z-.97,.19,2.05,.16);
-        if(level>0) {
-          if(j<3)box(boards[level],facade+.12,y-.69,z,.21,.56,1.99);
-          else {
-            box(brick,facade+.11,y-.78,z,.18,.33,2.03);
-            for(const off of [-.78,0,.78])box(rail,facade+.13,y-.44,z+off,.029,.37,.029);
-            for(const dy of [-.51,-.29])box(rail,facade+.13,y+dy,z,.038,.034,2.03);
-          }
-          for(let k=0;k<3;k++)box(trim,facade-.18,y+.45+k*.083,z,.13,.024,1.72);
-        } else {
-          for(let k=0;k<6;k++) {
-            const left=k/6,right=(k+1)/6;
-            const a=z-1.01+left*2.01,b=z-1.01+right*2.01;
-            const fold=t=>.074*(1-Math.abs(t-.5)*2);
-            const front=facade+1.02,back=facade+.018;
-            const c=y+.134+fold(left),d=y+.134+fold(right),v=cloth[k%2];
-            v.push(back,y+.306,a,back,y+.306,b,front,c,a,front,c,a,back,y+.306,b,front,d,b,
-              front,c,a,front,d,b,front,c-.068,a,front,c-.068,a,front,d,b,front,d-.068,b);
-          }
-        }
-      }
-    }
-    for(let i=0;i<cloth.length;i++) {
-      const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(cloth[i],3));
-      g.computeVertexNormals();mesh(frontage,"临街红白条纹遮阳篷",g,awning[i]);
-    }
-    const finishBoard=matte(0xddd5ca,{map:sampleMaps().shop});
-    const signRows=[[6.77,1.17],[5.21,.96],[3.55,1.24],[2.14,.60]];
-    for(const [i,[y,h]] of signRows.entries()) {
-      const panel=new T.PlaneGeometry(6.13,h), uv=panel.attributes.uv;
-      for(let j=0;j<uv.count;j++) uv.setY(j,(3-i+.025+.95*uv.getY(j))/4);
-      box(boards[i],facade+.21,y,-8.32,.15,h+.055,6.2);
-      const sign=mesh(frontage,"商铺沿街饰面",panel,finishBoard);
-      sign.rotation.y=Math.PI/2;sign.position.set(facade+.289,y,-8.32);
-    }
-    const endZ=.84;
-    box(offwhite,facade-2.65,4.25,endZ,5.5,8.50,.19);
-    for(let i=0;i<3;i++) {
-      const y=1.43+i*1.78;
-      box(shade,facade-2.65,y,endZ+.11,4.85,1.48,.12);
-      box(i===1?boards[1]:glass,facade-2.65,y+.13,endZ+.19,4.6,.91,.06);
-      for(let x=-1.8;x<2.3;x+=.93)box(trim,facade-2.65+x,y+.13,endZ+.24,.035,.92,.04);
-    }
-    box(offwhite,facade-2.6,.98,endZ+.49,5.62,.14,1.12);
     flush();
   }
 
@@ -728,6 +864,17 @@
     landform.setAttribute("color",new T.Float32BufferAttribute(colors,3));landform.computeVertexNormals();
     const hills=mesh(scene,"林荫路后的远山",landform,matte(0xffffff,{vertexColors:true}));
     hills.castShadow=false;
+
+    // A distant angular silhouette. The planted ridge and lattice are visible
+    // in both ground views. Their hidden base is outside the surveyed walk.
+    const z=-370, unit=(photo.z-z)/photo.focal;
+    const silhouette=new T.MeshBasicMaterial({map:sampleMaps().gateSkyline,transparent:true,
+      depthWrite:false,toneMapped:false,fog:false});
+    const skyline=new T.Mesh(new T.PlaneGeometry(70*unit,77*unit),silhouette);
+    skyline.name="北门轴线远处的格构塔与树脊";
+    skyline.position.set((473-photo.x)*unit,photo.eye+(photo.horizon-290.5)*unit,z);
+    scene.add(skyline);
+    return skyline;
   }
 
   function gateForecourtGround(scene,maps) {
@@ -794,16 +941,130 @@
     return {addTrees,apply};
   }
 
+  function addAvenueDivider(scene) {
+    const group=new T.Group();group.name="大学路中心隔离栏";scene.add(group);
+    const batch=window.CampusGeometry.batch(group);
+    const enamel=matte(0xc5c8c2,{roughness:.67,metalness:.18});
+    const foot=matte(0x4e5351,{roughness:.90}),cap=new T.SphereGeometry(1,8,6);
+    for(const [start,end] of ground.medianRuns){
+      const bays=Math.ceil((start-end)/1.64);
+      const spot=(t,h)=>{const z=T.MathUtils.lerp(start,end,t/bays);return [ground.streetCenter(z),ground.grade(z)+h,z];};
+      for(let i=0;i<=bays;i++){
+        const [x,y,z]=spot(i,0);
+        batch.box(foot,x,y+.034,z,.174,.068,.212);
+        batch.rod(enamel,spot(i,.04),spot(i,.53),.026);
+        batch.put(cap,enamel,[x,y+.544,z],[.032,.030,.032]);
+        if(i===bays)break;
+        for(const h of [.094,.463])batch.rod(enamel,spot(i,h),spot(i+1,h),.014);
+        for(let j=1;j<10;j++){
+          const [px,py,pz]=spot(i+j/10,.279);
+          batch.box(enamel,px,py,pz,.014,.364,.015);
+        }
+      }
+    }
+    batch.flush();
+    for(const m of group.children)m.name=m.material===foot?"大学路隔离栏底座":
+      m.geometry===cap?"隔离栏柱帽":m.geometry.type==="BoxGeometry"?"大学路中心栏竖片":"大学路中心栏横杆";
+  }
+
+  function addInnerGateWalk(scene,asphalt,samples) {
+    const e=ground.entryWalk, {strips}=window.CampusGeometry;
+    const group=new T.Group();group.name="北门内绿岛步道";scene.add(group);
+    const turf=finish(matte(0xd5d9ad,{map:samples.foreLawn,roughness:1}),"gate-island-grass",`
+      float cover=grainField(gateP.xz*1.34),blade=grainField(gateP.xz*vec2(73.,105.));
+      vec3 grassTone=mix(vec3(dot(diffuseColor.rgb,vec3(.24,.62,.14))),diffuseColor.rgb,.66);
+      diffuseColor.rgb=grassTone*mix(vec3(.48,.56,.45),vec3(.90,.82,.75),cover)*(.88+.22*blade);`,null,
+      {uv:"position.xz/vec2(2.13,1.87)"});
+    const stone=matte(0x96958b,{roughness:.96,side:T.DoubleSide});
+    stone.onBeforeCompile=s=>{
+      s.vertexShader="varying vec2 lipUV; varying vec3 lipP;\n"+s.vertexShader.replace("#include <begin_vertex>",
+        "#include <begin_vertex>\nlipUV=uv;lipP=position;");
+      s.fragmentShader="varying vec2 lipUV; varying vec3 lipP;\n"+s.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
+        float line=abs(fract(lipUV.y+.5)-.5);
+        float grain=fract(sin(dot(floor((lipP.xz+lipP.y)*158.),vec2(21.1,53.7)))*4375.1);
+        float near=1.-smoothstep(.35,1.05,max(fwidth(lipP.x),fwidth(lipP.z))*158.);
+        diffuseColor.rgb*=(.74+.26*smoothstep(.003,.011+fwidth(lipUV.y)*.45,line))*(1.+(grain-.5)*.20*near);`);
+    };
+    const grade=ground.grade,center=ground.streetCenter;
+    const seq=(a,b,n)=>Array.from({length:n+1},(_,i)=>T.MathUtils.lerp(a,b,i/n));
+    const lanes=[],grass=[],kerbs=[],outerEdges=[];
+    // The last row follows Yunlin Road's oblique mouth. Both edges use its exact vertices.
+    const lip=offset=>ground.yunlin.point(offset,ground.yunlin.crossEnd)[1];
+    function approachRows(a,b,left,right,toLip=false){
+      const offsets=[left,right],ends=offsets.map(f=>toLip?lip(f(e.farZ)):b);
+      const correction=offsets.map((f,i)=>toLip?f(e.farZ)-f(ends[i]):0);
+      const steps=Math.ceil(Math.max(...ends.map(z=>Math.abs(z-a)))*2);
+      return seq(0,1,steps).map(t=>offsets.map((f,i)=>{
+        const z=T.MathUtils.lerp(a,ends[i],t);
+        const x=center(z)+f(z)+correction[i]*T.MathUtils.smoothstep(t,.6,1);
+        return [x,grade(z),z];
+      }));
+    }
+    for(const side of [-1,1]){
+      function laneRows(a,b,inner,outer,toLip=false){
+        const [left,right]=side<0?[outer,inner]:[inner,outer];
+        return approachRows(a,b,z=>side*left(z),z=>side*right(z),toLip);
+      }
+      const inside=z=>e.road(z),outside=z=>e.outer(side,z);
+      lanes.push(laneRows(e.start,e.shoulder,inside,outside));
+      // Sample the oblique end across the width, including the change in bearing
+      // on the east. Each strip ends at the same offset as the grey corner.
+      const edge=f=>z=>T.MathUtils.lerp(inside(z),outside(z),f);
+      for(let i=0;i<10;i++)lanes.push(laneRows(e.shoulder,e.farZ,edge(i/10),edge((i+1)/10),true));
+      for(const [a,b] of e.edgeRuns(side)){
+        const rows=laneRows(a,b,outside,z=>outside(z)+.095,b===e.ends[side].outside);
+        outerEdges.push(rows);
+      }
+      // Trace both semicircles and the straight sides together. The kerb wraps
+      // around the nose at constant thickness even where the avenue is bending.
+      const front=-31, back=e.tip(side)+e.cap, halfPi=Math.PI/2;
+      const lengthStations=seq(front,back,30);
+      const wingRows=inset=>[...seq(front,e.nose(side,inset),42),...e.wings[side].slice(1).map(row=>row[0])].sort((a,b)=>a-b);
+      function rim(inset,lift){
+        const r=e.radius(side)-inset,d=e.cap-inset;
+        const ring=[];
+        function point(z,dx){ring.push([e.mid(side,z)+dx,grade(z)+lift,z]);}
+        const leading=wingRows(inset);
+        for(const z of leading)point(z,-Math.max(0,e.half(side,z,inset)));
+        for(const z of leading.slice(0,-1).reverse())point(z,Math.max(0,e.half(side,z,inset)));
+        for(const z of lengthStations.slice(1))point(z,r);
+        for(const a of seq(halfPi,3*halfPi,20).slice(1))point(back+d*Math.cos(a),r*Math.sin(a));
+        for(const z of lengthStations.slice().reverse().slice(1))point(z,-r);
+        return ring;
+      }
+      const foot=rim(0,0),shoulder=rim(0,e.turfLift-.013),lip=rim(.013,e.turfLift);
+      const soilEdge=rim(e.kerb,e.turfLift);
+      for(const [a,b] of [[foot,shoulder],[shoulder,lip],[lip,soilEdge]])kerbs.push(a.map((p,i)=>[p,b[i]]));
+      const arc=seq(0,halfPi,10);
+      const levels=[...wingRows(e.kerb).reverse(),...lengthStations.slice(1),
+        ...arc.slice(1).map(a=>back-(e.cap-e.kerb)*Math.sin(a))];
+      grass.push(levels.map(z=>{
+        const half=Math.max(0,e.half(side,z,e.kerb)),x=e.mid(side,z),y=grade(z)+e.turfLift;
+        return [[x-half,y,z],[x+half,y,z]];
+      }));
+    }
+    const roads=[approachRows(e.start,e.shoulder,z=>-e.road(z),z=>e.road(z)),
+      approachRows(e.shoulder,e.farZ,z=>-e.road(z),()=>0,true),
+      approachRows(e.shoulder,e.farZ,()=>0,z=>e.road(z),true)];
+    strips(group,"门内大学路车行面",asphalt,roads,1.72);
+    strips(group,"门廊后灰色步道",asphalt,lanes,1.72);
+    strips(group,"门内分隔绿岛草面",turf,grass,1.9);
+    strips(group,"门内绿岛花岗岩侧石",stone,kerbs,.65);
+    strips(group,"门内步道外侧收边",stone,outerEdges,.65);
+    return turf;
+  }
+
   function addGateSightline(scene, asphalt, lawn, line, samples) {
     const view = new T.Group();
     view.name = "北门门洞内的大学路远景";
     scene.add(view);
-    const rows = [-18, -23, -30, -39, -51, -65, -84, -107, -135, -167, -204, -248, -288, -324, -343];
-    function ribbon(name, material, edges, offset) {
+    const e=ground.entryWalk;
+    const rows = [-18, -23, -30, -39, -45, e.shoulder, -54, e.farZ, -65, -84, -107, -135, -167, -204, -248, -288, -324, -343];
+    function ribbon(name, material, edges, offset,stations=rows) {
       const positions = [], uv = [], indices = [];
-      for (const [i,z] of rows.entries()) {
+      for (const [i,z] of stations.entries()) {
         const center = ground.streetCenter(z), half = ground.halfRoad(z);
-        for (const x of edges(center,half)) {
+        for (const x of edges(center,half,z)) {
           positions.push(x,ground.grade(z)+offset,z);
           uv.push(x*.46,z*.46);
         }
@@ -819,42 +1080,51 @@
       geometry.computeVertexNormals();
       mesh(view,name,geometry,material).castShadow=false;
     }
-    ribbon("门内大学路铺面",asphalt,(x,w)=>[x-w,x+w],-.024);
-    ribbon("门内左侧绿带",lawn,(x,w)=>[x-w-13,x-w],-.017);
-    ribbon("门内右侧绿带",lawn,(x,w)=>[x+w,x+w+13],-.017);
+    ribbon("门内大学路铺面",asphalt,(x,w)=>[x-w-2.45,x+w+2.45],-.046,rows.filter(z=>z<=e.shoulder));
+    ribbon("门内左侧绿带",lawn,(x,w,z)=>[x-w-13,x-(e.contains(z)?e.outer(-1,z):w)],-.017);
+    ribbon("门内右侧绿带",lawn,(x,w,z)=>[x+(e.contains(z)?e.outer(1,z):w),x+w+13],-.017);
     for (const side of [-1,1]) {
-      ribbon("路缘漆线",line,(x,w)=>[x+side*(w-.45)-.041,x+side*(w-.45)+.041],-.018);
+      ribbon("路缘漆线",line,(x,w)=>[x+side*(w-.45)-.041,x+side*(w-.45)+.041],-.018,rows.filter(z=>z<=e.farZ));
     }
 
-    const foliage = matte(0xe1e5c3,{map:samples.sunleaf,alphaTest:.44,side:T.DoubleSide});
-    const crowns = new T.InstancedMesh(new T.PlaneGeometry(1,1),foliage,144);
-    crowns.name = "门翼之间的行道树冠";
-    const stems=new T.InstancedMesh(new T.CylinderGeometry(.56,1,1,6),matte(0x78664f),24);
+    const stations=[-56,-72,-80,-92,-107,-130,-158,-190,-219,-250,-284,-318];
+    const card=new T.PlaneGeometry(1,1), perTree=8;
+    const stems=new T.InstancedMesh(new T.CylinderGeometry(.56,1,1,6),matte(0x78664f),stations.length*2);
     stems.name="门翼之间的行道树干";stems.receiveShadow=true;
     const transform = new T.Object3D(), color = new T.Color(), random = scenery.makeRandom(17198);
-    let index = 0,stem = 0;
+    let stem=0;
     for (const side of [-1,1]) {
-      for (let i=0;i<12;i++) {
-        const z = -32-i*7.6+(random()-.5)*3.4;
-        const x = ground.streetCenter(z)+side*(ground.halfRoad(z)+1.8+random()*2.5);
-        const size = 2.5+1.9*random(), height = ground.grade(z)+size*.82;
-        transform.position.set(x,ground.grade(z)+size*.36-.036,z);
+      const sunlit=side>0;
+      const foliage=new T.MeshBasicMaterial({map:sunlit?samples.gateSunCrown:samples.gateShadeCrown,
+        alphaTest:.36,side:T.DoubleSide});
+      const crowns=new T.InstancedMesh(card,foliage,stations.length*perTree);
+      crowns.name="门翼之间的行道树冠";
+      let index=0;
+      for (const station of stations) {
+        const z=station+(random()-.5)*1.1;
+        const x=ground.streetCenter(z)+side*(ground.halfRoad(z)+1.99);
+        const base=ground.grade(z),height=ground.gateTreeHeight(side,z)*(.96+.08*random());
+        const radius=(sunlit?3.12:2.64)*(.9+.19*random());
+        transform.position.set(x,base+height*.29,z);
         transform.rotation.set(0,0,side*.045);
-        transform.scale.set(size*.038,size*.76,size*.038);
+        transform.scale.set(height*.018,height*.58,height*.018);
         transform.updateMatrix();stems.setMatrixAt(stem++,transform.matrix);
-        for (let j=0;j<6;j++) {
-          const angle = j*2.39996+random()*.33;
-          transform.position.set(x+Math.cos(angle)*size*.36,height+(random()-.25)*size*.64,z+Math.sin(angle)*size*.32);
-          transform.rotation.set((random()-.5)*.42,(random()-.5)*1.31,(random()-.5)*1.17);
-          transform.scale.set(size*(.68+.30*random()),size*(.70+.58*random()),1);
+        for (let j=0;j<perTree;j++) {
+          const angle=j*2.39996+random()*.29;
+          const spread=j<5?.62:.31,level=j<5?.63:.82;
+          transform.position.set(x+Math.cos(angle)*radius*spread,base+height*(level+.06*random()),
+            z+Math.sin(angle)*radius*spread);
+          transform.rotation.set((random()-.5)*.33,(random()-.5)*1.4,(random()-.5)*.65);
+          transform.scale.set(radius*(1.04+.34*random()),height*(.39+.09*random()),1);
           transform.updateMatrix();
-          const shade = .60+.31*random();
+          const shade=(j<5?1.00:1.27)+.19*random();
           crowns.setMatrixAt(index,transform.matrix);
-          crowns.setColorAt(index++,color.setRGB(shade,shade*.98,shade*.84));
+          crowns.setColorAt(index++,color.setRGB(shade,sunlit?shade:shade*1.03,shade*.93));
         }
       }
+      view.add(crowns);
     }
-    view.add(stems,crowns);
+    view.add(stems);
     const facade = matte(0xc0c8c1,{fog:false}), recess = matte(0x879a96,{fog:false});
     const x=-48,z=-350,y=ground.grade(z);
     block(view,"大学路尽端的白楼轮廓",facade,x,y+3.6,z,15.2,7.2,5.4).castShadow=false;
@@ -896,19 +1166,18 @@
       diffuseColor.rgb*=mix(vec3(1.),vec3(.86,.89,.91),smoothstep(20.,40.,gateP.z));
       float surfaceLift=.00023*grit;`,null,{uv:"position.xz/1.72",
         ambient:"gateP",bump:true});
-    const pavingStone=paving(), line=matte(0xc4c9ba),street=window.CampusNorthGateStreet;
-    groundStrip(scene,"大学路街景",asphalt,-11.7,11.7,-18.02,35.48,-.023);
-    for(const side of [-1,1]) {
-      const x=11.73*side;
-      groundStrip(scene,"街侧铺装",pavingStone,Math.min(x,x+side*1.31),Math.max(x,x+side*1.31),-18,side<0?4.64:-13,-.005);
-      groundStrip(scene,"路缘白边",line,x-.047,x+.047,-18,12.2,-.014);
-      for(let z=-15;z<7;z+=7.5) groundStrip(scene,"路面划线",line,side*6.53-.036,side*6.53+.036,z,z+2.05,-.013);
-    }
+    const line=matte(0xc4c9ba),street=window.CampusNorthGateStreet;
     const forecourtGround=gateForecourtGround(scene,maps);
-    streetFront(scene);
+    shopLanding(scene);
     const parkedCycles=streetCycles(scene);
-    const outside=street.build(scene,maps,{asphalt,pavingStone,roadSample:samples.road});
-    distantRidge(scene);
+    const islandTurf=finish(new T.MeshLambertMaterial({map:samples.foreLawn,color:0x9b9067}),"north-front-lawn",`
+      float clump=grainField(gateP.xz*4.1);
+      float blade=grainField(gateP.xz*vec2(131.,57.));
+      diffuseColor.rgb*=.78+.32*clump+.12*blade;`,null,{uv:"position.xz/vec2(2.04,1.87)"});
+    const outside=street.build(scene,maps,{asphalt,pavingStone:platformPaving(),islandTurf});
+    const entryTurf=addInnerGateWalk(scene,asphalt,samples);
+    addAvenueDivider(scene);
+    const skyline=distantRidge(scene);
     const gateSightline=addGateSightline(scene,asphalt,lawn,line,samples);
     const trees=[[12.05,-8.2,10.9,4.28],[17.5,-13.1,6.0,3.2],[15.4,-20,5.8,3.3],
       [-17,-18.7,4.1,2.9],[-19,-32,5.1,3.4],[17,4,7.1,3.3],...outside.trees,
@@ -918,24 +1187,28 @@
     rng(2381);
     for(let j=0;j<12;j++) {
       const side=j<8?-1:1, index=j%8;
-      trees.push([side*(13.9+index*1.44),-33.5+Math.sin(j*2.9)*2.8,5.1+rng()*1.64,1.05+rng()*.35,"spire"]);
+      const x=side*(13.9+index*1.44),z=-33.5+Math.sin(j*2.9)*2.8;
+      const height=5.1+rng()*1.64,radius=1.05+rng()*.35;
+      if(ground.pathDistance(x,z)>1.52)trees.push([x,z,height,radius,"spire"]);
     }
     const shade=shadeAvenueFloor();
-    [asphalt,lawn,line].forEach(shade.apply);
-    shade.addTrees(trees);
+    [asphalt,lawn,line,entryTurf].forEach(shade.apply);
+    const nearTrees=[...trees,...ground.entryWalk.trees];
+    shade.addTrees(nearTrees);
     const treeGround=(x,z)=>z< -18?ground.walkHeight(x,z):street.treeGround(x,z,ground.terrain(x,z));
-    const groundTrees=land.plantAvenue(scene,trees,maps.bark,samples,treeGround);
+    const groundTrees=land.plantAvenue(scene,nearTrees,maps.bark,samples,treeGround);
     let step=groundTrees.next();
     while(!step.done)step=groundTrees.next();
     const trunks=step.value.trunks,treeDetails=[step.value.updateDetail];
-    const fixtures=[...outside.fixtures,...parkedCycles];
+    const fixtures=[...outside.fixtures,...parkedCycles,...clippedTrees.map(([x,z])=>[x,z,.32])];
     let inside, approachJob, stagedRoute;
     function* buildApproach() {
       const group=stagedRoute=new T.Group();
       group.name="北门沿线";
-      const treeCount=trees.length;
-      const route=yield* window.CampusNorthApproach.build(group,maps,samples,asphalt,lawn,trees);
-      const added=trees.slice(treeCount);
+      const planted=new Set(trees),planned=trees.slice();
+      const route=yield* window.CampusNorthApproach.build(group,maps,samples,asphalt,lawn,planned);
+      // The landscape removes unsuitable candidates before adding the outer tree row.
+      const added=planned.filter(tree=>!planted.has(tree));
       shade.apply(route.footway);
       yield;
       const planting=yield* land.plantAvenue(group,added,maps.bark,samples,treeGround);
@@ -974,12 +1247,14 @@
       while(!advanceApproach(false).done) {}
       return inside;
     }
-    const facadeLimit=-11.89;
+    const facadeLimit=window.CampusNingju.shopDoorX;
     function canWalk(x,z) {
-      if(z>=-18 ? !street.canWalk(x,z) || window.CampusNorthGateFrontages.blocks(x,z) : !inside || !window.CampusNorthApproach.canWalk(x,z)) return false;
+      if(z>=-18){
+        if(!street.canWalk(x,z) || window.CampusNorthGateFrontages.blocks(x,z))return false;
+      }else if(inside ? !window.CampusNorthApproach.canWalk(x,z) :
+        ground.entryWalk.surface(x,z)===null || ground.medianBlocks(x,z))return false;
       if(street.blocksTraffic(x,z)) return false;
       if(Math.abs(x-stone.x)<stone.width/2+.16 && z>-.55 && z<stone.front+.16) return false;
-      if(x<facadeLimit && z> -11.6 && z<1.24) return false;
       const terrace=shopTerrace;
       if(z>=terrace.stepsEnd-.035 && z<=terrace.end && Math.abs(x-terrace.edge)<.27) return false;
       if(x<terrace.edge && x>facadeLimit && Math.min(Math.abs(z-terrace.start),Math.abs(z-terrace.end))<.27) return false;
@@ -993,8 +1268,14 @@
     let shadowX=0,shadowZ=-7;
     function followSun(renderer,camera) {
       const p=camera.position;
-      for(const update of treeDetails)update(p.x,p.z,camera.userData.smoothWalk);
-      const size=camera.userData.smoothWalk && p.z< -72?1024:2048;
+      outside.updateFrontage(p.x,p.z);
+      skyline.material.opacity=T.MathUtils.smoothstep(p.z,-75,-22);
+      skyline.visible=skyline.material.opacity>0;
+      const {smoothWalk,softwareWalk}=camera.userData;
+      for(const update of treeDetails)update(p.x,p.z,smoothWalk,softwareWalk);
+      // Stay at one shadow resolution while crossing Yunlin in either direction.
+      const farThreshold=sun.shadow.mapSize.x===1024?-85:-95;
+      const size=smoothWalk && p.z<farThreshold?1024:2048;
       if(sun.shadow.mapSize.x!==size) {
         sun.shadow.map?.dispose();sun.shadow.map=null;
         sun.shadow.mapSize.set(size,size);

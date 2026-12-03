@@ -38,6 +38,7 @@ ECON_STOPS = [
     ("econ-window", "经管楼 · 玉兰窗台"),
 ]
 AVENUE_STOPS = [
+    ("yunlin-crossing", "大学路 · 云林路口"),
     ("engineering-avenue", "云林路口南"), ("electrical-court", "电气科学楼前"),
     ("information-court", "信息科学楼前"), ("creek-avenue", "求索溪北段"),
     ("avenue-crossing", "综合训练馆北路口"), ("training-bank", "综合训练馆溪侧"),
@@ -1008,15 +1009,42 @@ CHECK_GATE = """
   const {scene} = walkFrame;
   const ray = new THREE.Raycaster(), down = new THREE.Vector3(0,-1,0);
   for (const [name,x,z] of [
-      ["北门弧形踏步1",0,3.13], ["北门弧形踏步2",0,2.7], ["北门弧形踏步3",0,2.1],
-      ["北门弧形踏步1",3.6,3.75], ["北门弧形踏步2",-3.34,3.20],
-      ["北门弧形踏步3",-3.3,2.83], ["校名石草台",2.8,.8]]) {
+      ["门前广场铺装",0,5.8], ["校名石环岛弧形草地",0,12.1],
+      ["北门弧形踏步1",0,3.55], ["北门弧形踏步2",0,3.1], ["北门弧形踏步3",0,2.1],
+      ["北门弧形踏步1",3.25,4.12], ["北门弧形踏步2",-3.12,3.76],
+      ["北门弧形踏步3",-3.04,3.14], ["北门弧形踏步3",3,3.48],
+      ["北门弧形踏步2",-3,3.405], ["门前广场铺装",-3,4.155], ["校名石草台",2.8,.8]]) {
     ray.set(new THREE.Vector3(x,5,z),down);
     const hit = ray.intersectObject(scene.getObjectByName(name))[0];
     if (!hit || Math.abs(hit.point.y-CampusNorthGate.walkHeight(x,z))>.003)
       return {surface:name,x,z};
   }
   const inset = scene.getObjectByName("三峡大学 · 凹刻朱漆");
+  const seal=scene.getObjectByName("西翼校徽搪瓷面"), blades=[];
+  scene.traverse(part=>{if(part.name==="西翼 · 层叠坝体")blades.push(part);});
+  if(!seal?.material.map.image || blades.length!==3)return "西翼门体与校徽";
+  const sealCenter=seal.getWorldPosition(new THREE.Vector3());
+  const forward=new THREE.Vector3(0,0,1);
+  ray.set(sealCenter.clone().add(forward),forward.clone().negate());
+  const wall=ray.intersectObjects(blades)[0];
+  if(!ray.intersectObject(seal).length || !wall || sealCenter.x<=0 ||
+      sealCenter.z-wall.point.z<.02 || sealCenter.z-wall.point.z>.09)return "校徽与西翼石面的连接";
+  if(scene.getObjectByName("朝向题字的地灯镜面")?.count!==4)return "北门地灯";
+  for(const name of ["西翼造型树","东翼造型树"]) {
+    const tree=scene.getObjectByName(name),crown=tree?.getObjectByName("门翼分层修剪树冠");
+    const shoots=tree?.children.filter(o=>o.name==="门翼修剪枝叶");
+    if(crown?.count!==7 || crown.material.map?.image?.naturalWidth!==64 ||
+        !tree.getObjectByName("门翼造型树枝干") || !shoots?.length)return name+"的树冠、枝干与实拍纹理";
+    const matrix=new THREE.Matrix4(),center=new THREE.Vector3();
+    for(const batch of [crown,...shoots]) {
+      if(!batch.boundingSphere || !batch.frustumCulled)return name+"的实例包围球";
+      for(let i=0;i<batch.count;i++) {
+        batch.getMatrixAt(i,matrix);center.setFromMatrixPosition(matrix);
+        if(!batch.boundingSphere.containsPoint(center))return name+"的枝冠范围";
+      }
+    }
+    if(shoots.some(o=>o.material.alphaTest<=0 || !o.instanceColor || o.count<100))return name+"的立体叶梢";
+  }
   const face = scene.getObjectByName("刻字石面");
   const image = face.material.map.image, relief = face.material.bumpMap.image;
   if (!image || image.naturalWidth < 1500 || relief?.naturalWidth !== image.naturalWidth)
@@ -1091,11 +1119,26 @@ CHECK_GATE_EXTERIOR = """
   const islands=[];
   scene.traverse(part=>{if(part.name==="北门分流岛顶面")islands.push(part);});
   if(islands.length!==3) return {islands:islands.length};
-  for(const x of [-3.12,.01,3.10]){
-    const z=-18.70,top=islands.map(part=>cast(part,x,z)).find(Number.isFinite);
+  for(const [x,z] of [[-2.15,-24.46],[-.04,-24.53],[2.11,-24.30]]){
+    const top=islands.map(part=>cast(part,x,z)).find(Number.isFinite);
     if(!Number.isFinite(top) || top<gate.walkHeight(x,z)+.075 || !street.blocksTraffic(x,z))return {island:x,top};
   }
-  if(street.blocksTraffic(1.58,-18.70)) return "北门分流岛之间应留有通道";
+  if(street.blocksTraffic(1.02,-24.50)) return "北门分流岛之间应留有通道";
+  const passages=[],bumps=[];
+  scene.traverse(part=>{
+    if(part.name==="北门翼墙前的沿街步带")passages.push(part);
+    if(part.material?.name==="北门道口深灰减速带")bumps.push(part);
+  });
+  for(const x of [-9.35,9.55])for(const z of [-13.46,-13.54,-15.4,-17.85]){
+    const y=passages.map(part=>cast(part,x,z)).find(Number.isFinite);
+    if(!Number.isFinite(y) || Math.abs(y-gate.walkHeight(x,z))>.003)return {passage:[x,z],y};
+  }
+  for(const [x,z] of [[-8.32,-14.3],[8.50,-14.6],[-7.42,-18.0],[7.60,-18.0]]){
+    const top=cast(find("门内分隔绿岛草面"),x,z);
+    if(!Number.isFinite(top) || Math.abs(top-gate.walkHeight(x,z))>.008)return {wingBed:[x,z],top};
+  }
+  if(!bumps.some(part=>Number.isFinite(cast(part,4.64,-13.2))) ||
+     bumps.some(part=>Number.isFinite(cast(part,9.48,-13.2))))return "车道减速带与门廊步道边界";
   for(const stop of Object.values(street.stops))if(!street.canWalk(stop.x,stop.z))return {blocked:stop.place};
   if(!find("黄河路白色过街带") || !find("大学路黄色禁停标线") || !find("凝聚新天地多折面蓝灰金属屋面") ||
     !find("国际学术交流中心连续蓝色雨棚") || !find("国际学术交流中心楼顶题名") ||
@@ -1104,6 +1147,25 @@ CHECK_GATE_EXTERIOR = """
     find("街景远楼"))return "北门外街景构件";
   if(street.canWalk(15.4,32.58) || !CampusNorthGateFrontages.blocks(-26,24) ||
      !CampusNorthGateFrontages.blocks(-15.5,-14.7))return "围栏或楼体碰撞";
+  // Independent readings from the registered photograph, in the stone's local frame.
+  const hatch=find("大学路黄色禁停标线"),taper=find("门内三角导流标线");
+  if(!Number.isFinite(cast(hatch,0,17.04)) || Number.isFinite(cast(hatch,0,16.5)) ||
+     !Number.isFinite(cast(taper,-.04,-17.79)) || Number.isFinite(cast(taper,0,-9.7)))return "导流区弧边或三角尖端偏离航拍";
+  const roadway=find("大学路街景"),yard=find("凝聚新天地停车前场");
+  if(!Number.isFinite(cast(roadway,-10.95,23.1)) || Number.isFinite(cast(roadway,-11.74,23.1)) ||
+     !Number.isFinite(cast(yard,-11.74,23.1)))return "停车场出入口路缘与车道脱节";
+  const asphalt=[roadway,find("黄河路与大学路交叉口"),find("路口北向道路"),find("门内大学路车行面")];
+  scene.traverse(part=>{if(part.name==="黄河路双向主路")asphalt.push(part);});
+  for(const mark of [hatch,taper,find("黄河路白色过街带"),find("环岛弯道分道虚线")]){
+    const p=mark.geometry.attributes.position;
+    for(let i=0;i<p.count;i+=3){
+      const x=(p.getX(i)+p.getX(i+1)+p.getX(i+2))/3,z=(p.getZ(i)+p.getZ(i+1)+p.getZ(i+2))/3;
+      const y=(p.getY(i)+p.getY(i+1)+p.getY(i+2))/3;
+      const below=Math.max(...asphalt.map(m=>cast(m,x,z)??-Infinity)),earth=cast(ground,x,z);
+      if(!Number.isFinite(below) || y<below-.002 || y-below>.021 || earth>=y)
+        return {paint:mark.name,x,z,paintHeight:y,asphalt:below,earth};
+    }
+  }
   return null;
 }
 """
@@ -1138,7 +1200,7 @@ async () => {
   const west=[[8.4,origin[1]],[10.55,13.12],[12.43,14.25],[14.28,18.92],[17.83,20.4],[19.85,23.45]];
   const shops=[[-8.5,origin[1]],[-10.22,13.94],[-10.62,17.85],[-12.57,20.1],[-14.48,21.35]];
   const junction=[[8.7,origin[1]],[9.34,16.7],[9.97,28.7],[10.64,31.86],[12.3,33.12],[14.1,34.35],
-    [16.64,35.55],[16.64,36.59],[17.68,38.67],[19.24,39.19],[19.24,54.27],[20.28,56.35],[20.80,62.59]];
+    [16.64,35.55],[17.03,36.59],[19.45,38.39],[20.85,39.02],[20.65,53.20],[20.28,56.35],[20.80,62.59]];
   for(const points of [west,shops,junction]){
     follow(points);
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
@@ -1151,6 +1213,75 @@ async () => {
 }
 """
 
+
+CHECK_INNER_ENTRY = """
+() => {
+  const scene=walkFrame.scene,g=CampusNorthApproachGround,e=g.entryWalk;
+  const ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0);
+  const grey=scene.getObjectByName("门廊后灰色步道"),grass=scene.getObjectByName("门内分隔绿岛草面");
+  const kerb=scene.getObjectByName("门内绿岛花岗岩侧石"),soil=scene.getObjectByName("北门园地与临水草坡");
+  const red=scene.children.filter(o=>o.name==="大学路彩色人行道"),starts=scene.children.filter(o=>o.name==="临湖园路");
+  const humps=[];scene.traverse(o=>{
+    if(o.isMesh && ["北门道口深灰减速带","北门道口黄黑警示反光片"].includes(o.material?.name))humps.push(o);
+  });
+  const height=(mesh,x,z)=>{ray.set(new THREE.Vector3(x,8,z),down);return ray.intersectObject(mesh)[0]?.point.y;};
+  const verify=(part,x,z)=>{
+    const drawn=height(part,x,z),walk=CampusNorthGate.walkHeight(x,z);
+    if(!Number.isFinite(drawn) || Math.abs(drawn-walk)>.015 || height(soil,x,z)>drawn+.003)
+      throw Error(JSON.stringify({surface:part.name,x,z,drawn,walk,soil:height(soil,x,z)}));
+  };
+  for(const side of [-1,1]){
+    const seam=g.yunlin.corner(side,1,1.26)[0];
+    for(let z=e.start-.05;z>seam[1]+.09;z-=.48){
+      const x=e.pathX(side,z);
+      verify(grey,x,z);
+      if(red.some(m=>Number.isFinite(height(m,x,z))) || !CampusNorthApproach.canWalk(x,z))
+        throw Error("灰色步道穿插或受阻 "+[x,z]);
+      if(z<e.start-.3 && z>e.tip(side)+.3){
+        const mid=e.mid(side,z),half=e.half(side,z);
+        verify(grass,mid,z);verify(kerb,mid+half-e.kerb/2,z);
+      }
+    }
+    if(humps.some(m=>Number.isFinite(height(m,e.pathX(side,-30.7),-30.7))))
+      throw Error("黄黑减速带横进校内步道");
+    verify(grey,seam[0],seam[1]+.06);
+    verify(scene.getObjectByName("绿岛外侧灰色转角"),seam[0],seam[1]-.06);
+  }
+  {
+    const z=-55,path=starts[1];
+    for(const offset of [-.80,-.4,0,.4,.80]){
+      const v=z+offset,x=g.gardenEdge(v);
+      verify(path,x+.05,v);verify(grey,x-.05,v);
+      if(Number.isFinite(height(path,x-.08,v)))throw Error("园路铺砖伸入大学路灰色步道 "+[x,v]);
+    }
+  }
+  if(starts.some(path=>Number.isFinite(height(path,14.2,-31.2))))throw Error("门翼外侧草坪上出现了穿墙的园路");
+  const stem=new THREE.Matrix4();
+  scene.traverse(part=>{
+    if(!part.isInstancedMesh || part.material.name!=="树皮")return;
+    for(let i=0;i<part.count;i++){
+      part.getMatrixAt(i,stem);
+      const x=stem.elements[12],y=stem.elements[13],z=stem.elements[14];
+      if(x>12.2 && x<24 && z> -34 && z< -29 && y<g.grade(z)+.32 && g.pathDistance(x,z)<.98)
+        throw Error("近处树干占用湖园步道 "+[x,z]);
+    }
+  });
+  const origin=CampusNorthGateStreet.stops["north-gate-walk-in"];
+  for(let z=e.start-.1;z>e.tip(1)-.5;z-=.35){
+    const x=origin.x+(origin.look[0]-origin.x)*(z-origin.z)/(origin.look[2]-origin.z);
+    verify(grey,x,z);
+    if(Number.isFinite(height(grass,x,z)))throw Error("从门廊直走会踏进绿岛 "+[x,z]);
+  }
+  const view=walkFrame.camera.clone(),water=scene.getObjectByName("文思湖东端水面");
+  view.userData.smoothWalk=true;view.userData.softwareWalk=false;
+  view.position.set(g.gardenEdge(-55)-.4,1,-55);view.lookAt(view.position.x,1,0);
+  if(water.userData.walkReflection(view))throw Error("回看北门时重绘了视野外的湖面");
+  view.lookAt(45,1,-55);
+  if(!water.userData.walkReflection(view))throw Error("朝向文思湖时未启用倒影");
+  view.position.set(9.01,1,-52.59);view.lookAt(16,1,-43);
+  if(water.userData.walkReflection(view))throw Error("沿云林路口树带行走时重绘了被遮住的湖面");
+}
+"""
 
 CHECK_NORTH_APPROACH = """
 () => {
@@ -1246,7 +1377,8 @@ CHECK_YUNLIN_ROADS = """
   const ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0);
   const mesh=name=>scene.getObjectByName(name);
   const terrain=mesh("北门园地与临水草坡"),junctionRoad=mesh("大学路与云林路路口铺面");
-  const turns=mesh("云林路口转角人行道"),bands=mesh("云林路口四侧浅色过街带");
+  const greyTurn=mesh("绿岛外侧灰色转角"),turns=mesh("云林路口转角人行道"),bands=mesh("云林路口四侧浅色过街带");
+  if(turns.material!==greyTurn.material || mesh("云林路东南街角石墩")?.count!==7)throw Error("云林路灰色转角或东南侧石墩缺失");
   const stops=mesh("大学路云林路口停止线");
   const sidewalks=scene.children.filter(object=>object.name==="大学路彩色人行道");
   scene.updateMatrixWorld(true);
@@ -1263,12 +1395,42 @@ CHECK_YUNLIN_ROADS = """
     const branch=junction.point(side*(junction.mainHalf+1),0);
     check(junctionRoad,branch);
     if(sidewalks.some(walk=>height(walk,branch)!==undefined))throw Error("红色人行道跨进云林路车行面");
-    for(const arm of [-1,1])check(turns,junction.corner(side,arm,1.26)[6]);
-    check(bands,junction.point(0,side*(junction.crossEnd+.35)));
-    check(bands,junction.point(side*(junction.mainEnd+.35),0));
-    check(stops,junction.point(side*2,side*(junction.crossEnd+2.025)));
+    for(const arm of [-1,1])for(const point of junction.corner(side,arm,1.26).slice(1,-1))
+      check(arm<0?turns:greyTurn,point);
+    for(const main of [true,false])for(const u of [-2.85,0,2.85])check(bands,junction.crossingPoint(main,side,u));
+    check(stops,junction.crossingPoint(true,side,side*2,side*1.675));
   }
+  for(const side of [-1,1]){
+    check(bands,junction.crossingPoint(true,1,side*7.48));
+    if(height(bands,junction.crossingPoint(true,-1,side*6.2))!==undefined)throw Error("南侧过街带压上了人行道");
+  }
+  // Independent centres digitised on the registered nadir, in the name-stone frame.
+  for(const point of [[-.37,-53.93],[-.65,-66.91]])check(bands,point);
+  const turf=mesh("门内分隔绿岛草面");
+  for(const [x,z] of [[-6.27,-52.81],[7.39,-52.66]]){
+    if(height(turf,[x,z+.38])===undefined || height(turf,[x,z-.36])!==undefined)throw Error("岛头超出航拍边线 "+[x,z]);
+  }
+  for(const walk of sidewalks){
+    const pos=walk.geometry.attributes.position;
+    for(let i=2;i<26;i++)if(pos.getZ(i)>=pos.getZ(i-2))throw Error("南侧红色步道在转角处折返");
+  }
+  const g=CampusNorthApproachGround,slats=mesh("大学路中心栏竖片"),uv=bands.geometry.getAttribute("stripeUV");
+  if(!slats?.isInstancedMesh || slats.count<50 || uv?.itemSize!==3)throw Error("路口折线或中心栏缺失");
+  const directions=[];
+  for(let i=0;i<uv.count;i+=2)if(uv.getZ(i)===1)directions.push(Math.sign(uv.getY(i)));
+  if(directions.join()!=="-1,1,1,-1")throw Error("云林路四臂的折线方向与俯拍不符");
+  for(const [a,b] of g.medianRuns){
+    const z=(a+b)/2,x=g.streetCenter(z);
+    if(north.canWalk(x,z) || height(slats,[x,z])===undefined && height(mesh("大学路中心栏横杆"),[x,z])===undefined)
+      throw Error("中心栏实体与通行边界不一致");
+  }
+  for(const k of [-1,1]){const [x,z]=junction.crossingPoint(true,k,0);if(!north.canWalk(x,z))throw Error("栏杆封住了过街带");}
   if(height(bands,junction.point(0,0))!==undefined)throw Error("过街铺装占据路口中央");
+  for(let a=-junction.mainHalf;a<=junction.mainHalf;a+=.43)for(let b=-junction.crossEnd+.1;b<junction.crossEnd;b+=.52){
+    const point=junction.point(a,b),road=height(junctionRoad,point),earth=height(terrain,point);
+    if(!Number.isFinite(road) || earth>=road || Math.abs(road-north.walkHeight(...point))>.012)
+      throw Error("云林路口地形与路面穿插 "+JSON.stringify({point,earth,road}));
+  }
   const science=mesh("科学楼西侧院路"),hydro=mesh("水电楼前车道"),court=mesh("科学楼院内铺地");
   if(science.material!==hydro.material)throw Error("院路相接处的沥青材质不统一");
   const edging=mesh("电气科学楼前浅红铺装收边");
@@ -1303,6 +1465,26 @@ CHECK_SPORTS = """
   function height(mesh,x,z) {
     ray.set(new THREE.Vector3(x,9,z),new THREE.Vector3(0,-1,0));
     return ray.intersectObject(mesh)[0]?.point.y;
+  }
+  const road=scene.getObjectByName("大学路北段路面"),branch=scene.getObjectByName("大学路广场西口");
+  if(!road || !branch)return {missing:"求索广场西口路面"};
+  const sidewalk=scene.children.filter(mesh=>mesh.name==="大学路彩色人行道");
+  const {plazaWestRoad,plazaWestEdge}=CampusNorthApproachGround;
+  for(const v of [-.96,-.56,0,.56,.96]) {
+    const py=plazaWestRoad.z+v*plazaWestRoad.half,[edge]=app.plan(...plazaWestEdge(py));
+    for(const d of [-6,-2,-.12,.12,2]) {
+      const [x,z]=app.local(edge+d,py),want=d<0?branch:road,other=d<0?road:branch;
+      const paved=height(want,x,z);
+      if(!Number.isFinite(paved) || height(other,x,z)!==undefined || sidewalk.some(mesh=>height(mesh,x,z)!==undefined) ||
+         Math.abs(app.walkHeight(x,z)-paved)>.009 || !app.canWalk(x,z))
+        return {surface:"广场西口共边铺面",d,py,paved};
+    }
+  }
+  for(const sign of [-1,1])for(const d of [.15,.53,.90])for(const offset of [.42,1.27,2.19]) {
+    const py=plazaWestRoad.z+sign*(plazaWestRoad.half+d),[x,z]=plazaWestEdge(py,offset);
+    const paved=sidewalk.map(mesh=>height(mesh,x,z)).find(Number.isFinite);
+    if(!Number.isFinite(paved) || height(branch,x,z)!==undefined || Math.abs(app.walkHeight(x,z)-paved)>.009)
+      return {surface:"广场西口红色步道降坡",py,offset,paved,floor:app.walkHeight(x,z)};
   }
   for(const name of ["体育段溪西树下步道","体育段溪东贴水步道","两馆前林荫步道",
     "两馆间溪岸坡道","体育馆南侧溪岸坡道","综合训练馆前庭步道","大学生体育馆前庭步道","大学路至广场西桥头"]) {
@@ -1413,11 +1595,14 @@ async () => {
     }
     throw Error("步行未到达 "+JSON.stringify({position:coords(),target:[x,z],walk:[p.x,p.z],place:place()}));
   }
-  await go(3.64,p.z);await go(3.64,-31);
-  const park=[[11,-31],[14.2,-31.2],[17.6,-32.1],[21.4,-31.5],[25.7,-30.2],
-    [29,-27],[33,-24.5],[36.9,-23.4],[40,-22.7]];
-  const fromLake=park.slice().reverse();
-  for(const [x,z] of park)await go(x,z);
+  await go(3.64,p.z);await go(3.64,-55);await go(11.4,-55.2);
+  // The gate-side walking surface is usable while the lake and bridge are still streaming.
+  const endOfLoad=performance.now()+60000;
+  while(!scene.children.some(o=>o.name==="文思湖折桥桥面")){
+    if(performance.now()>endOfLoad || !document.querySelector("#walk-loading-retry").hidden)
+      throw Error("已到园路口，文思湖步行路网未就绪");
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
   function centres(mesh) {
     const a=mesh.geometry.attributes.position,points=[];
     for(let i=0;i<a.count;i+=2) points.push([(a.getX(i)+a.getX(i+1))*.5,(a.getZ(i)+a.getZ(i+1))*.5]);
@@ -1428,14 +1613,15 @@ async () => {
   const shore=centres(scene.getObjectByName("文思湖西南岸小径"));
   const [joinX,joinZ]=shore.at(-1);
   const eastGarden=centres(scene.children.filter(o=>o.name==="临湖园路").at(-1));
+  await go(...eastGarden.at(-1));await follow(eastGarden.slice().reverse());
   const join=eastGarden.reduce((best,[x,z],i)=>Math.hypot(x-joinX,z-joinZ)<
     Math.hypot(eastGarden[best][0]-joinX,eastGarden[best][1]-joinZ)?i:best,0);
   const gardenExit=eastGarden.slice(join);
   await follow(foldBridge);const far=p.toArray();
   await follow(shore);await follow(gardenExit);
   await follow(gardenExit.slice().reverse());
-  await follow(shore.slice().reverse());await follow(foldBridge.slice().reverse());await follow(fromLake);
-  await go(2,-31);await go(2,-76);
+  await follow(shore.slice().reverse());await follow(foldBridge.slice().reverse());await follow(eastGarden);
+  await go(2,-55);await go(2,-76);
   const sidewalk=centres(scene.children.filter(o=>o.name==="大学路彩色人行道").at(-1));
   const yard=centres(scene.getObjectByName("两栋科学楼之间的院路"));
   const pavement=sidewalk.filter((v,i)=>v[1]<-75 && v[1]>-172 && i%2===0);
@@ -1558,11 +1744,11 @@ async () => {
   await follow(westHead.slice().reverse());const returned=north();
   await follow(southern.slice().reverse());
   await follow(pavement.slice().reverse());await go(2,-76);await go(2,-55);
-  const returnPath=[[11.4,-55.2],[13.9,-57.5],[16.7,-60.1],[19.8,-59.2],[21.8,-54.3],
-    [22.1,-47],[24.1,-41],[27.5,-35.5],[31.2,-31.3],[35.3,-26.8],[39,-23.5]];
-  for(const [x,z] of returnPath)await go(x,z);
-  for(const [x,z] of fromLake)await go(x,z);
-  await go(4,-30);
+  // Space waypoints farther apart than a button tap when steering down the
+  // diagonal path from the terrace, where its paved edge follows the water.
+  const returnGarden=eastGarden.filter((_,i,rows)=>i%4===0 || i===rows.length-1);
+  await go(...returnGarden.at(-1));await follow(returnGarden.slice().reverse());
+  await follow(returnGarden);await go(4,-55);await go(4,-30);
   return {places:[...frames],end:place(),far,atCourt,across,entered,doorway,southQuay,southWingPassed,climbed,science,backAtDoors,returned,quayEntered};
 }
 """
@@ -1663,10 +1849,35 @@ CHECK_HYDRO_DETAILS = """
   scene.updateMatrixWorld(true);
   const cores=group.children.filter(mesh=>mesh.name.startsWith("水电基石岩芯 "));
   const size=mesh=>new THREE.Box3().setFromObject(mesh).getSize(new THREE.Vector3()).y;
-  if(cores.length!==4 || cores.slice(0,3).some(mesh=>size(mesh)<1.1) || size(cores[3])>=.75)
+  if(cores.length!==4 || cores.slice(0,3).some(mesh=>size(mesh)<.60 || size(mesh)>.79) ||
+    size(cores[3])<.34 || size(cores[3])>size(cores[1])*.69)
     throw Error("四块岩芯及三高一低的比例");
+  const shortCore=cores[3].geometry;
+  shortCore.computeBoundingBox();
+  const {normal,position}=shortCore.attributes,index=shortCore.index;
+  let endArea=0;
+  for(let i=0;i<index.count;i+=3) {
+    const ids=[index.getX(i),index.getX(i+1),index.getX(i+2)];
+    if(!ids.every(j=>normal.getZ(j)<-.99 && Math.abs(position.getZ(j)-shortCore.boundingBox.min.z)<.001))continue;
+    const [a,b,c]=ids.map(j=>new THREE.Vector2(position.getX(j),position.getY(j)));
+    endArea+=Math.abs(b.sub(a).cross(c.sub(a)))/2;
+  }
+  if(endArea<.10 ||
+    Math.abs(shortCore.boundingBox.min.y)>.002)throw Error("横放岩芯缺少朝外断面或未贴住展座");
+  const piers=group.getObjectByName("水电楼正面中央窗间短柱");
+  if(!piers?.isInstancedMesh || piers.count<3)throw Error("水电楼正面中央窗间柱缺失");
+  const matrix=new THREE.Matrix4(),byFloor=new Map();
+  for(let i=0;i<piers.count;i++) {
+    piers.getMatrixAt(i,matrix);
+    const y=matrix.elements[13].toFixed(3);
+    byFloor.set(y,(byFloor.get(y)||0)+1);
+  }
+  if(byFloor.size!==10 || [...byFloor.values()].some(n=>n!==3))throw Error("门楣后的十排四联窗缺失");
   const sign=group.getObjectByName("水电楼门楣红字");
   if(sign.children.map(letter=>letter.name).join("")!=="水电楼")throw Error("水电楼门楣立体字");
+  const middle=sign.getObjectByName("电").getWorldPosition(new THREE.Vector3());
+  if(Math.abs(north.plan(middle.x,middle.z)[0]-u)>.15)throw Error("正门中轴与广场岩芯中心错位");
+  const buildingPoint=([offset,row])=>[u+offset,row];
   const terrain=scene.getObjectByName("北门园地与临水草坡");
   const border=group.getObjectByName("水电楼外围院路与水科学楼");
   if(!border?.getObjectByName("水科学楼灰蓝玻璃"))throw Error("广场北面的水科学楼缺失");
@@ -1675,6 +1886,14 @@ CHECK_HYDRO_DETAILS = """
     ray.set(new THREE.Vector3(x,50,z),down);
     return ray.intersectObject(mesh)[0]?.point.y;
   };
+  const cap=group.getObjectByName("水电基石抛光石压顶");
+  const lowerCap=outdoor([u+.72,v-1.41],cap),upperCap=outdoor([u-.72,v-1.41],cap);
+  if(![lowerCap,upperCap].every(Number.isFinite) || Math.abs(upperCap-lowerCap-.131)>.004)
+    throw Error("基座正面的两段压顶应有高低差");
+  for(const core of cores) {
+    const {x,y,z}=core.position,top=outdoor(north.plan(x,z),cap);
+    if(!Number.isFinite(top) || Math.abs(y-top)>.007)throw Error(core.name+"未落在独立石座上");
+  }
   // A standing view can see past both sides of the old local ground patch.
   for(const center of [[655,337.4],[657.62,352.5]])for(const distance of [24,67,130])
     for(let i=0;i<24;i++) {
@@ -1687,12 +1906,23 @@ CHECK_HYDRO_DETAILS = """
     [[647.2,329],"大学路第一处横向路口"],[[668.53,329],"大学路第一处横向路口"],
     [[675.5,318.8],"水科学楼前铺面"],[[669.5,312.4],"水科学楼前铺面"],
     [[647.0,321.8],"云林路西斑马线北侧接带"],
+    [[655.4,346.4],"水电基石广场车道分流处"],[[648.5,355.2],"水电基石广场西侧车道及停车带"],
+    [[666.4,355.2],"水电基石广场东侧车道及停车带"],[[652.9,349.2],"水电基石广场西侧车道及停车带"],
+    [[662.9,349.2],"水电基石广场东侧车道及停车带"],[[657.6,349.3],"水电基石广场圆角石铺地"],
+    [[651.7,352.1],"水电基石广场圆角石铺地"],[[666.5,361.1],"水电楼前横阶踏面"],
+    [[668.7,361.71],"水电楼前横阶上平台"],[[669.4,361.71],"水电楼前连续人行道"],
+    [[647.14,363.1],"水电楼前车道西段"],[[647.23,363.1],"水电楼前车道"],
+    [[665.5,359.5],"水电基石广场东侧车道及停车带"],
   ]) {
     const top=outdoor(point,scene.getObjectByName(name)),land=outdoor(point,terrain);
     const local=north.local(...point),walk=north.walkHeight(...local);
     if(!Number.isFinite(top) || land>top+.006 || Math.abs(top-walk)>.025 || !north.canWalk(...local))
       throw Error(JSON.stringify({surface:name,point,top,walk,land}));
   }
+  const bay=[667.8,358.82];
+  const paintLift=outdoor(bay,border.getObjectByName("基石广场停车带可辨白线"))-
+    outdoor(bay,border.getObjectByName("水电基石广场东侧车道及停车带"));
+  if(!Number.isFinite(paintLift) || paintLift<.002 || paintLift>.019)throw Error("车位白线与铺面高差 "+paintLift);
   if(north.canWalk(...north.local(655,329)))throw Error("广场车行口中央出现行人过街通道");
   const road=scene.getObjectByName("大学路第一处横向路口");
   for(const [name,center] of [["云林路西斑马线",647.2],["云林路东斑马线",668.53]]) {
@@ -1720,36 +1950,55 @@ CHECK_HYDRO_DETAILS = """
       throw Error(JSON.stringify({plan,surface,walkHeight:north.walkHeight(x,z)}));
     return surface;
   }
-  const treads=[-2.45,-2.23,-1.96].map(d=>floorAt([u,v+d],/圆台踏面/));
-  if(treads.some((height,i)=>i>0 && height-treads[i-1]<.04))throw Error("水电基石圆台三层踏面");
-  for(const point of [[663,363.38],[663,364.27],[663,365.4],[663,367.2],[670.28,366.11]])
-    floorAt(point,/踏步面|檐下平台/);
-  const entry=floorAt([660.645,367.55],/檐下平台/);
-  for(const point of [[660.645,368.75],[657.83,371.74],[650.1,371.76]]) {
-    if(Math.abs(floorAt(point,/一楼门厅地坪|首段走廊地坪/,rooms)-entry)>.008)
+  const treads=[-2.60,-2.38,-2.15,-1.93].map(d=>floorAt([u,v+d],/方台踏面/));
+  if(treads.some((height,i)=>i>0 && height-treads[i-1]<.04))throw Error("水电基石方台四级踏面");
+  for(const side of [-1,1]) {
+    const corner=floorAt([u+side*2.85,v-2.60],/方台踏面/);
+    if(Math.abs(corner-treads[0])>.003)throw Error("方台直角处应与正面同级");
+  }
+  for(const lane of [648.8,u,666.5]) {
+    const lowerCourt=floorAt([lane,360.13],/圆角石铺地|侧车道及停车带/,border);
+    const flight=Array.from({length:8},(_,i)=>floorAt([lane,360.18+(i+.5)*.15],/横阶踏面/,border));
+    const landing=floorAt([lane,361.71],/横阶上平台/,border);
+    if(flight.some((h,i)=>i>0 && Math.abs(h-flight[i-1]-.068)>.008) ||
+      Math.abs(landing-flight.at(-1))>.012 || landing-lowerCourt<.49)
+      throw Error("水电楼前横阶与上平台不连续 " + JSON.stringify({lane,flight,landing}));
+  }
+  for(const bed of [650.95,663.33]) {
+    const point=[bed,360.75];
+    if(north.canWalk(...north.local(...point)) || Number.isFinite(outdoor(point,border.getObjectByName("水电楼前横阶踏面"))))
+      throw Error("横阶花池被踏面或步行区域穿过 " + point);
+  }
+  for(let px=668.7;px<=670.5;px+=.07)
+    if(!north.canWalk(...north.local(px,361.71)))throw Error("横阶上平台至东侧人行道有断点 " + px);
+  for(const point of [[0,363.38],[0,364.27],[0,365.4],[0,367.2],[7.28,366.11]])
+    floorAt(buildingPoint(point),/踏步面|檐下平台/);
+  const entry=floorAt(buildingPoint([-2.355,367.55]),/檐下平台/);
+  for(const point of [[-2.355,368.75],[-5.17,371.74],[-12.9,371.76]]) {
+    if(Math.abs(floorAt(buildingPoint(point),/一楼门厅地坪|首段走廊地坪/,rooms)-entry)>.008)
       throw Error("柱廊、门厅与走廊应连续同层 " + point);
   }
-  for(const point of [[u,v],[657.86,365.51],[663,367.56],[653.8,370.49],[649.38,371.08],
-    [647.8,370.77],[646.99,370.74],[645.88,371.9],[650.6,367.97],[657,373.0]])
-    if(north.canWalk(...north.local(...point)))throw Error("展座、石柱、闭合门或室内墙被穿过 " + point);
-  for(const point of [[u,v-1.76],[u-3.03,v],[663,366.08],[670.28,366.11],[660.645,367.55],[665.355,367.55],
-    [660.7,371.74],[652.1,371.74],[649.38,371.91],[646.41,370.75],[647.68,369.83],[655.71,369.18]])
-    if(!north.canWalk(...north.local(...point)))throw Error("广场、玻璃门洞或室内通道被阻挡 " + point);
-  const bottom=floorAt([649.0,371.90],/楼梯底部平台/,stairs);
-  const half=floorAt([646.45,370.7],/半层平台/,stairs);
-  const upper=floorAt([653.1,369.01],/二楼首段走廊地坪/,stairs);
+  for(const point of [[0,v],[-5.14,365.51],[0,367.56],[-9.2,370.49],[-13.62,371.08],
+    [-15.2,370.77],[-16.01,370.74],[-17.12,371.9],[-12.4,367.97],[-6,373.0]])
+    if(north.canWalk(...north.local(...buildingPoint(point))))throw Error("展座、石柱、闭合门或室内墙被穿过 " + point);
+  for(const point of [[0,v-1.76],[-3.03,v],[0,366.08],[7.28,366.11],[-2.355,367.55],[2.355,367.55],
+    [-2.3,371.74],[-10.9,371.74],[-13.62,371.91],[-16.59,370.75],[-15.32,369.83],[-7.29,369.18]])
+    if(!north.canWalk(...north.local(...buildingPoint(point))))throw Error("广场、玻璃门洞或室内通道被阻挡 " + point);
+  const bottom=floorAt(buildingPoint([-14,371.90]),/楼梯底部平台/,stairs);
+  const half=floorAt(buildingPoint([-16.55,370.7]),/半层平台/,stairs);
+  const upper=floorAt(buildingPoint([-9.9,369.01]),/二楼首段走廊地坪/,stairs);
   const first=[];
   const second=[];
   for(let i=0;i<9;i++) {
-    first.push(floorAt([648.62-(i+.5)*.174,371.92],/下段踏面/,stairs));
-    second.push(floorAt([647.054+(i+.5)*.174,369.83],/上段踏面/,stairs));
+    first.push(floorAt(buildingPoint([-14.38-(i+.5)*.174,371.92]),/下段踏面/,stairs));
+    second.push(floorAt(buildingPoint([-15.946+(i+.5)*.174,369.83]),/上段踏面/,stairs));
   }
   const ascent=[bottom,...first,...second];
   if(ascent.some((h,i)=>i && Math.abs(h-ascent[i-1]-1.565/18)>.005) ||
     Math.abs(first.at(-1)-half)>.005 || Math.abs(second.at(-1)-upper)>.005 || Math.abs(bottom-entry)>.005)
     throw Error("两段楼梯、半层平台与二楼地坪应连续 " + JSON.stringify({bottom,half,upper}));
-  for(const u of [660.645,665.355]) {
-    const [x,z]=north.local(u,367.17),[a,b]=north.local(u,369.14);
+  for(const off of [-2.355,2.355]) {
+    const [x,z]=north.local(u+off,367.17),[a,b]=north.local(u+off,369.14);
     ray.set(new THREE.Vector3(x,entry+.88,z),new THREE.Vector3(a-x,0,b-z).normalize());
     ray.far=Math.hypot(a-x,b-z);
     const solid=ray.intersectObject(group,true).find(hit=>!hit.object.material.transparent);
@@ -1824,38 +2073,44 @@ async (route) => {
       if(points===west)await follow([j.world(-7.26,j.mainCross),j.world(7.56,j.mainCross)]);
     }
   }else if(route==="hydro"){
+    const inBuilding=([dx,v])=>north.local(CAMPUS.hydroCourt[0]+dx,v);
     const points=CAMPUS.roads.find(r=>r.id==="hydro-approach").points.map(([u,v])=>north.local(u,v));
     const path=CampusSouthApproach.makeCorridor(points,()=>0,.48);
-    const beforeCourt=path.nearest(...north.local(668.4,361.13)).s;
     await follow([[747,351],[731,353.5],[726,353.7]].map(point=>north.local(...point)));
-    for(let s=0;s<beforeCourt;s+=1.08){const q=path.row(s);await follow([[q.x,q.z]]);}
-    await follow([[666.3,361.09],[663,363.2],[663,366.95]].map(point=>north.local(...point)));
+    for(let s=0;s<path.length;s+=1.08){const q=path.row(s);await follow([[q.x,q.z]]);}
+    await follow([north.local(666.3,361.71),inBuilding([0,361.71]),inBuilding([0,359.4])]);
+    const belowFrontage=north.walkHeight(p.x,p.z);
+    await follow([inBuilding([0,361.71])]);
+    await waitForFrame();
+    if(p.y-1.66/1.86-belowFrontage<.46)throw Error("未从广场走上楼前横阶 " + p.toArray());
+    await follow([inBuilding([0,363.2]),inBuilding([0,366.95])]);
     await waitForFrame();
     const top=floorAt(scene.getObjectByName("水电楼与水电基石广场"),/踏步面|檐下平台/);
     if(!(Math.abs(top-p.y+1.66/1.86)<.025))throw Error("水电楼踏步实测高度 "+JSON.stringify({p,top}));
     if(place()!=="水电楼 · 檐下柱廊")throw Error(place());
-    await follow([[660.65,366.71],[660.65,368.82],[660.65,371.74],[657.78,371.74],[650.16,371.74]].map(point=>north.local(...point)));
+    await follow([[-2.35,366.71],[-2.35,368.82],[-2.35,371.74],[-5.22,371.74],[-12.84,371.74]].map(inBuilding));
     await waitForFrame();
     const rooms=scene.getObjectByName("水电楼一楼门厅与首段走廊");
     const inside=floorAt(rooms,/首段走廊地坪/);
     if(place()!=="水电楼 · 一楼首段走廊" || !(Math.abs(inside-p.y+1.66/1.86)<.025))
       throw Error("从广场步行进楼后未抵达首段走廊 " + JSON.stringify({p,inside,place:place()}));
-    const ascent=[[648.91,371.9],[647.83,371.92],[646.37,371.89],[646.37,370.80],
-      [646.37,369.82],[647.88,369.83],[649.86,369.79],[655.73,369.08]];
-    await follow(ascent.map(point=>north.local(...point)));
+    const ascent=[[-14.09,371.9],[-15.17,371.92],[-16.63,371.89],[-16.63,370.80],
+      [-16.63,369.82],[-15.12,369.83],[-13.14,369.79],[-7.27,369.08]].map(inBuilding);
+    await follow(ascent);
     await waitForFrame();
     const stairs=scene.getObjectByName("水电楼楼梯间与二楼首段走廊");
     const upstairs=floorAt(stairs,/二楼首段走廊地坪/);
     if(place()!=="水电楼 · 二楼首段走廊" || !(Math.abs(upstairs-p.y+1.66/1.86)<.025) ||
       !(Math.abs(upstairs-inside-1.565)<.015))
       throw Error("步行上楼后未抵达二楼走廊 " + JSON.stringify({p,upstairs,inside,place:place()}));
-    await follow(ascent.slice(0,-1).reverse().map(point=>north.local(...point)));
-    await follow([north.local(650.16,371.74)]);
+    await follow(ascent.slice(0,-1).reverse());
+    await follow([inBuilding([-12.84,371.74])]);
     await waitForFrame();
     if(place()!=="水电楼 · 一楼首段走廊" || Math.abs(p.y-1.66/1.86-inside)>.025)
       throw Error("下楼后未回到一楼地坪 " + JSON.stringify({p,inside,place:place()}));
-    await follow([[660.65,371.74],[660.65,366.71],[663,363],[661.5,359.8],[653.8,358.4],[653.8,354.9],[655.15,352.3],
-      [657.16,351.05],[654,346.4],[654,335.7]].map(point=>north.local(...point)));
+    await follow([[-2.35,371.74],[-2.35,366.71],[0,363],[0,359.8]].map(inBuilding));
+    await follow([[653.8,358.4],[653.8,354.9],[655.15,352.3],[657.16,351.05],[654,346.4],[654,335.7]]
+      .map(point=>north.local(...point)));
     const approach=[[653.4,333.15],[654.5,332.86]];
     await follow(approach.map(point=>north.local(...point)));
     for(const u of [647.2,668.53]) {
@@ -2160,7 +2415,8 @@ def check(browser, url, mobile):
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+        page.on("console", lambda msg: errors.append(msg.text)
+                if msg.type == "error" or "GL_INVALID_VALUE: Offset overflows texture dimensions" in msg.text else None)
         page.on("requestfailed", lambda req: errors.append(f"{req.failure} {req.url[:120]}"))
         page.add_init_script(OBSERVE)
 
@@ -2245,7 +2501,15 @@ def check(browser, url, mobile):
         assert page.locator("#walk-place").inner_text() == "北大门 · 峡尽天开"
         assert page.evaluate("!window.CampusWalkLandscape && !window.CampusStadiumStand")
         assert page.evaluate("!walkFrame.scene.getObjectByName('文思湖东端水面')")
+        photo_eye, photo_fov = page.evaluate("[walkFrame.camera.position.y,walkFrame.camera.fov]")
         step_forward()
+        assert page.evaluate("""([eye,fov]) => {
+            const camera=walkFrame.camera;
+            return Math.abs(camera.position.y-eye)<.13 && Math.abs(camera.fov-fov)<2.5
+                && document.querySelector('#viewport').hasAttribute('data-on-foot')
+                && document.querySelector('#walk-loading').hidden;
+        }""", [photo_eye, photo_fov]), "离开校名石照片机位的第一步应平顺，前进时视野保持通畅"
+        page.wait_for_function("window.CampusNorthApproach", timeout=90000)
         visit("yunshen-walk")
         assert page.locator("#walk-place").inner_text() == "云深路 · 沿溪上坡"
         assert page.evaluate("""() => {
@@ -2400,6 +2664,7 @@ def check(browser, url, mobile):
         }"""), "中心体育场应在跨桥前后复用同一套跑道资源"
         mismatch = page.evaluate(CHECK_NORTH_APPROACH)
         assert mismatch is None, mismatch
+        page.evaluate(CHECK_INNER_ENTRY)
         page.evaluate(CHECK_YUNLIN_ROADS)
         mismatch = page.evaluate(CHECK_SPORTS)
         assert mismatch is None, mismatch
@@ -2411,12 +2676,30 @@ def check(browser, url, mobile):
                 page.locator('[data-walk-move="back"]').tap()
             page.wait_for_function("walkFrame.scene.name==='北大门广场'")
         station = page.locator("#gate-station")
-        for stop, title in [*GATE_EXTERIOR_STOPS, ("north-gate-entry", "北大门 · 门翼通行口"),
+        for stop, title in [*GATE_EXTERIOR_STOPS, ("north-gate-walk-in", "北大门 · 西侧步行入口"),
+                            ("north-gate-portrait", "北大门 · 校名石合影位"),
+                            ("north-gate-steps", "北大门 · 校名石阶前近景"),
+                            ("north-gate-entry", "北大门 · 门翼通行口"),
+                            ("north-gate-shop-view", "北大门 · 凝聚新天地全景"),
                             ("north-gate-shop-terrace", "北大门 · 临街露台"),
                             ("north-avenue", "大学路北段"), *AVENUE_STOPS, *HYDRO_STOPS, *WENSI_STOPS]:
             select_stop(station, stop)
             assert page.locator("#walk-place").inner_text() == title
+            if stop=="north-gate-walk-in":
+                assert page.evaluate("""()=>{const {scene,camera}=walkFrame,p=camera.position;
+                    return scene.getObjectByName('门内大学路车行面') && scene.getObjectByName('门内分隔绿岛草面') && document.querySelector('#viewport').hasAttribute('data-on-foot')
+                      && Math.abs(p.y-CampusNorthGate.walkHeight(p.x,p.z)-1.66/1.86)<.002;}""")
+                page.evaluate("""()=>{const forward=document.querySelector('[data-walk-move=forward]');
+                    for(let i=0;i<54;i++)forward.click();}""")
+                assert page.locator("#walk-place").inner_text()=="大学路北段"
+                assert page.evaluate("walkFrame.camera.position.z< -23 && document.querySelector('#walk-loading').hidden")
+        software_walk = page.evaluate("walkFrame.camera.userData.softwareWalk")
+        if software_walk:
+            page.wait_for_function('walkFrame.scene.getObjectByName("文思湖东端水面").material.uniforms.reflectivity.value === 0')
+            select_tool_option(quality, "detail")
         page.wait_for_function('walkFrame.scene.getObjectByName("文思湖东端水面").material.uniforms.reflectivity.value === 1')
+        if software_walk:
+            select_tool_option(quality, "smooth")
         if mobile:
             select_stop(station, "stadium-north-apron")
             low = page.evaluate("walkFrame.camera.position.y")
@@ -2452,6 +2735,8 @@ def check(browser, url, mobile):
             before = page.evaluate("walkFrame.camera.position.toArray()")
             page.locator('[data-walk-move="forward"]').tap()
             page.wait_for_function("p=>walkFrame.camera.position.distanceTo(new THREE.Vector3(...p))>.04", arg=before)
+            stride = page.evaluate("p=>Math.hypot(walkFrame.camera.position.x-p[0],walkFrame.camera.position.z-p[2])", before)
+            assert abs(stride-.46)<.005, ("north gate touch stride", stride)
             bounds = page.locator(".campus-canvas").bounding_box()
             x, y = bounds["x"] + bounds["width"] * .45, bounds["y"] + bounds["height"] * .55
             heading = page.evaluate("walkFrame.camera.quaternion.toArray()")
@@ -2598,14 +2883,17 @@ def check(browser, url, mobile):
             click_scene(page.locator('[data-walk-stop="north-gate"]'))
             click_scene(page.locator("#overview"))
         else:
+            select_stop(station, "north-gate-portrait")
             forward = page.locator('[data-walk-move="forward"]')
+            portrait_fov = page.evaluate("walkFrame.camera.fov")
             heights = set()
-            for _ in range(21):
+            for _ in range(35):
                 forward.press("Enter")
                 height = page.evaluate("""() => new Promise(resolve=>requestAnimationFrame(
                   ()=>requestAnimationFrame(()=>resolve(walkFrame.camera.position.y))))""")
                 heights.add(round(height - 1.66/1.86, 3))
-            assert {0, .086, .174, .262, .405}.issubset(heights), heights
+            assert {.089, .193, .282, .379, .405}.issubset(heights), heights
+            assert page.evaluate("walkFrame.camera.fov") > portrait_fov + 10
             front = page.evaluate("walkFrame.camera.position.z")
             forward.press("Enter")
             assert .5 < front < 1.06 and page.evaluate("walkFrame.camera.position.z") == front
@@ -2658,9 +2946,30 @@ def check(browser, url, mobile):
             assert page.locator("#walk-place").inner_text() == title
             click_scene(page.locator("#overview"))
             assert page.locator('#poi-list [data-poi="hydro"]').get_attribute("aria-pressed") == "true"
-        page.goto(url + "#hydro-cores")
-        page.wait_for_function("window.walkFrame?.scene.getObjectByName('水电楼与水电基石广场')")
+        visit("hydro-cores")
+        page.wait_for_function("""() => {const p=walkFrame.camera.position, [,v]=CampusNorthApproach.plan(p.x,p.z);
+            return Math.abs(v-(CAMPUS.hydroCourt[1]-4.17))<.05;}""")
         page.evaluate(CHECK_HYDRO_DETAILS)
+        if mobile:
+            starting_floor = page.evaluate("() => {const p=walkFrame.camera.position; return CampusNorthApproach.walkHeight(p.x,p.z)}")
+            for _ in range(6):
+                page.locator('[data-walk-move="forward"]').tap()
+            page.wait_for_function("h => {const p=walkFrame.camera.position; return CampusNorthApproach.walkHeight(p.x,p.z)>h+.10}",
+                                   arg=starting_floor)
+            for _ in range(6):
+                page.locator('[data-walk-move="back"]').tap()
+            page.wait_for_function("h => {const p=walkFrame.camera.position; return Math.abs(CampusNorthApproach.walkHeight(p.x,p.z)-h)<.06}",
+                                   arg=starting_floor)
+            visit("hydro-entry")
+            page.wait_for_function("""() => {const p=walkFrame.camera.position, [,v]=CampusNorthApproach.plan(p.x,p.z);
+                return Math.abs(v-358.77)<.05;}""")
+            frontage_floor = page.evaluate("() => {const p=walkFrame.camera.position; return CampusNorthApproach.walkHeight(p.x,p.z)}")
+            for _ in range(12):
+                page.locator('[data-walk-move="forward"]').tap()
+            page.wait_for_function("h => walkFrame.camera.position.y-1.66/1.86>h+.45", arg=frontage_floor)
+            for _ in range(12):
+                page.locator('[data-walk-move="back"]').tap()
+            page.wait_for_function("h => Math.abs(walkFrame.camera.position.y-1.66/1.86-h)<.045", arg=frontage_floor)
         for stop, title in [*POPULAR_SOUTH_STOPS, *ECON_STOPS, *SOUTH_STOPS, *SOUTH_GATE_STOPS, *QINYUAN_STOPS, *XINYUAN_STOPS, *SHUTTLE_STOPS, *WEST_GATE_STOPS, *XILING_STOPS]:
             page.goto(url + "#" + stop)
             page.wait_for_function("id=>document.querySelector('#south-station').value===id && !document.querySelector('#south-stations').hidden",
@@ -2721,7 +3030,7 @@ def check(browser, url, mobile):
             for start, route, titles in [
                 ("information-court", "hydro", {title for _, title in HYDRO_STOPS}),
                 ("information-court", "science-west-link", {"信息科学楼前", "电气科学楼前", "水电楼 · 楼前林荫路"}),
-                ("engineering-avenue", "yunlin-corners", {"云林路口南", "大学路北段"}),
+                ("engineering-avenue", "yunlin-corners", {"云林路口南", "大学路 · 云林路口"}),
                 ("south-lane", "humanities", {title for _, title in POPULAR_SOUTH_STOPS[2:]}),
                 ("humanities-hall", "econ", {title for _, title in ECON_STOPS}),
                 ("bio-south-exit", "qinyuan", {title for _, title in QINYUAN_STOPS}),

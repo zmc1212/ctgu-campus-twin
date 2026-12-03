@@ -4,9 +4,9 @@
   const {
     gate, cs, waterLevel, terrace, local, halfRoad, streetCenter,
     crossZ, secondCrossZ, secondHalf, junctionDistance, vergeTop, westEdge, elevations, plan,yunlin,
-    grade, shore, shoreDistance, onTerrace, streetBuildings, nearBuilding, soil,
+    grade, shore, shoreDistance, onTerrace, streetBuildings, nearBuilding, soil, entryWalk, gardenEdge,
     gardenPaths, bridge, end, bridgeHeight, bankTrail, gardenSurfaces, pathDistance,
-    bridgeDistance, terrain, walkHeight,
+    bridgeDistance, terrain, walkHeight, plazaWestRoad, plazaWestEdge,
   }=ground;
   const inner=ground.attachAcademicAvenue();
 
@@ -15,25 +15,7 @@
     mesh.name=name;mesh.castShadow=casts;mesh.receiveShadow=true;scene.add(mesh);
     return mesh;
   }
-  // Each row is the actual surface in gate-local coordinates. Longitudinal
-  // UV records distance, keeping stone joints and timber grain at eye scale.
-  function strips(scene,name,material,paths,tile=1) {
-    const vertices=[],uv=[],indices=[];
-    for(const rows of paths) {
-      let distance=0;
-      const offset=vertices.length/3;
-      rows.forEach(([a,b],i)=>{
-      if(i) distance+=Math.hypot(a[0]-rows[i-1][0][0],a[2]-rows[i-1][0][2]);
-      const width=Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
-      vertices.push(...a,...b);uv.push(0,distance/tile,width/tile,distance/tile);
-      if(i) { const k=offset+2*i;indices.push(k-2,k-1,k,k-1,k+1,k); }
-      });
-    }
-    const geom=new T.BufferGeometry();
-    geom.setAttribute("position",new T.Float32BufferAttribute(vertices,3));
-    geom.setAttribute("uv",new T.Float32BufferAttribute(uv,2));geom.setIndex(indices);geom.computeVertexNormals();
-    return surface(scene,name,geom,material);
-  }
+  const {strips}=window.CampusGeometry;
   const ribbon=(scene,name,material,rows,tile)=>strips(scene,name,material,[rows],tile);
   function beside(path,width,level) {
     return path.map(([x,z],i)=>{
@@ -107,7 +89,7 @@
       if(performance.now()>=end){yield;end=performance.now()+8;}
     }
   }
-  function roadAndFootways(scene,asphalt,samples,maps) {
+  function roadAndFootways(scene,asphalt,samples) {
     const sidewalk=new T.MeshStandardMaterial({color:0xb97570,map:samples.road,normalMap:samples.roadNormal,
       normalScale:new T.Vector2(.22,.22),roughness:.91,side:T.DoubleSide});
     // Keep the aggregate visible while giving the wearing course its own pigment.
@@ -137,66 +119,123 @@
     const make=(z,off,y)=>[streetCenter(z)+off,y,z];
     const at=(a,b,lift=0)=>{const [x,z]=yunlin.point(a,b);return [x,grade(z)+lift,z];};
     const northLip=yunlin.point(0,yunlin.crossEnd)[1],southLip=yunlin.point(0,-yunlin.crossEnd)[1];
-    const mainRuns=[[-18,northLip],[southLip,-343]];
     const streetRows=(z)=>[-1,1].map(side=>make(z,side*halfRoad(z),grade(z)));
-    const mainEdges=b=>[-yunlin.mainHalf,yunlin.mainHalf].map(a=>at(a,b));
-    const northStreet=roadRows(-18,northLip,streetRows),southStreet=roadRows(southLip,-343,streetRows);
-    northStreet[northStreet.length-1]=mainEdges(yunlin.crossEnd);
-    southStreet[0]=mainEdges(-yunlin.crossEnd);
-    strips(scene,"大学路北段路面",asphalt,[northStreet,southStreet],1.72);
+    // Carry the oblique lip into the straight section on both edges. Moving only the
+    // first row folds the west sidewalk back over the corner and exposes red triangles.
+    function meetSouthLip(rows,levels){
+      const merge=southLip-8;
+      for(const row of rows){
+        const z=row[0][2];
+        if(z<=merge)break;
+        for(const [i,p] of row.entries()){
+          const offset=p[0]-streetCenter(z),end=yunlin.point(offset,-yunlin.crossEnd)[1];
+          const station=lerp(end,merge,(southLip-z)/(southLip-merge)),x=streetCenter(station)+offset;
+          row[i]=[x,levels[i](x,station),station];
+        }
+      }
+    }
+    const plazaNorth=plazaWestRoad.z-plazaWestRoad.half,plazaSouth=plazaWestRoad.z+plazaWestRoad.half;
+    const [,mouthNorth]=plazaWestEdge(plazaNorth),[,mouthSouth]=plazaWestEdge(plazaSouth);
+    const mouth=roadRows(mouthNorth,mouthSouth,streetRows);
+    const southStreet=[...roadRows(southLip,mouthNorth,streetRows).slice(0,-1),
+      ...mouth,...roadRows(mouthSouth,-343,streetRows).slice(1)];
+    const roadLevel=(_x,z)=>grade(z);
+    meetSouthLip(southStreet,[roadLevel,roadLevel]);
+    strips(scene,"大学路北段路面",asphalt,[southStreet],1.72);
     const corners=[[1,1],[1,-1],[-1,-1],[-1,1]];
     const outline=corners.flatMap(([side,end],i)=>{
       const points=yunlin.corner(side,end);
       return i%2?points.reverse():points;
     });
-    window.CampusGeometry.patch(scene,"大学路与云林路路口铺面",outline,(_x,z)=>grade(z),asphalt);
+    // The gate-side lip changes bearing at the avenue centre line.
+    outline.push(yunlin.point(0,yunlin.crossEnd));
+    window.CampusGeometry.gradedPatch(scene,"大学路与云林路路口铺面",outline,(_x,z)=>grade(z),asphalt,.68);
+    const inboundSolidStart=-36.6;
     for(const side of [-1,1]) {
-      const fromEdge=(z,offset,lift)=>make(z,side*(halfRoad(z)+offset),lift);
-      const curbTop=z=>grade(z)+vergeTop(streetCenter(z)+side*halfRoad(z),z);
-      const bottom=z=>grade(z)+.003;
-      function band(name,mat,inside,outside,heightA,heightB,tile,spans=[[-18,-343]]) {
-        const runs=[];
-        const edge=(b)=>[inside,outside].map((pad,i)=>{
-          const [x,z]=yunlin.point(side*(yunlin.mainHalf+pad),b);
-          return [x,(i?heightB:heightA)(z),z];
-        });
-        for(const [first,last] of spans)for(const [start,end] of mainRuns) {
-          const from=Math.min(first,start),to=Math.max(last,end);
+      const curbTop=(x,z)=>grade(z)+vergeTop(x,z);
+      const bottom=(_x,z)=>grade(z)+.003;
+      function band(name,mat,inside,outside,heightA,heightB,tile,spans=[[southLip,-343]]) {
+        const runs=[],pads=[inside,outside];
+        const vertex=([x,z],i)=>[x,(i?heightB:heightA)(x,z),z];
+        const rowsBetween=(from,to)=>roadRows(from,to,z=>pads.map((pad,i)=>
+          vertex([streetCenter(z)+side*(halfRoad(z)+pad),z],i)));
+        const plazaRow=py=>pads.map((pad,i)=>vertex(plazaWestEdge(py,pad),i));
+        for(const [first,to] of spans) {
+          const from=Math.min(first,southLip);
           if(from<=to)continue;
-          const rows=roadRows(from,to,z=>[fromEdge(z,inside,heightA(z)),fromEdge(z,outside,heightB(z))]);
-          if(to===northLip)rows[rows.length-1]=edge(yunlin.crossEnd);
-          if(from===southLip)rows[0]=edge(-yunlin.crossEnd);
-          runs.push(rows);
+          const sections=[];
+          if(side>0 && from>mouthNorth && to<mouthSouth) {
+            const northRamp=roadRows(plazaNorth-plazaWestRoad.ramp,plazaNorth,plazaRow,.24);
+            const southRamp=roadRows(plazaSouth,plazaSouth+plazaWestRoad.ramp,plazaRow,.24);
+            const north=rowsBetween(from,Math.max(northRamp[0][0][2],northRamp[0][1][2]));
+            const outer=southRamp.at(-1);
+            const south=rowsBetween(Math.min(outer[0][2],outer[1][2]),to);
+            sections.push([...north.slice(0,-1),...northRamp],[...southRamp,...south.slice(1)]);
+          } else sections.push(rowsBetween(from,to));
+          if(from===southLip)meetSouthLip(sections[0],[heightA,heightB]);
+          runs.push(...sections);
         }
         return strips(scene,name,mat,runs,tile);
       }
       band("大学路彩色人行道",sidewalk,.14,2.44,curbTop,curbTop,1.26);
       band("人行道花岗岩路缘",curb,-.012,.018,bottom,curbTop,.67);
       band("路缘压顶",curb,.018,.15,curbTop,curbTop,.67);
-      const mouth=local(799.5,356.2)[1];
-      const curbRuns=side<0?[[-18,-343]]:[[-18,-29.87],[-32.13,-53.87],[-56.13,mouth+1.46],[mouth-1.46,-343]];
+      const courtEntrance=local(799.5,356.2)[1];
+      const curbRuns=side<0?[[southLip,-343]]:[[southLip,courtEntrance+1.46],[courtEntrance-1.46,-343]];
       band("人行道外缘",curb,2.44,2.56,curbTop,curbTop,.67,curbRuns);
       // The double yellow line and dashed lane divisions stop at the junction.
       for(const [start,end] of [[-33,northLip+2.1],[southLip-2.1,-165.5],[-180.2,-287.45],[-301.1,-338]]) {
         ribbon(scene,"道路中心标线",yellow,roadRows(start,end,z=>
           [make(z,side*.050,grade(z)+.009),make(z,side*.112,grade(z)+.009)]));
-        for(let z=start;z>end+2.25;z-=5.35)
-          dashes.push([z,z-2.20].map(v=>[make(v,side*halfRoad(v)*.5-.032,grade(v)+.012),
-            make(v,side*halfRoad(v)*.5+.032,grade(v)+.012)]));
+        for(let z=start;z>end+2.25;z-=5.35){
+          if(side>0 && z>northLip && z<inboundSolidStart)continue;
+          dashes.push([z,z-2.20].map(v=>{
+            const half=entryWalk.contains(v)?entryWalk.road(v):halfRoad(v);
+            return [make(v,side*half*.5-.032,grade(v)+.012),make(v,side*half*.5+.032,grade(v)+.012)];
+          }));
+        }
       }
     }
-    function turnPaths(inside,outside,bottom=false) {
-      return corners.flatMap(([side,end])=>{
-        const outer=yunlin.corner(side,end,outside);
-        const rise=([x,z],kerb=false)=>[x,grade(z)+(kerb?.002:vergeTop(x,z)),z];
-        const curve=yunlin.corner(side,end,inside).map((point,i)=>[rise(point,bottom),rise(outer[i])]);
-        const leg=roadRows(0,3.6,d=>[inside,outside].map((width,i)=>
-          rise(yunlin.point(side*(yunlin.mainEnd+d),end*(yunlin.crossHalf+width)),bottom && i===0)),.62);
-        return [curve,leg];
-      });
+    const inboundEnd=yunlin.crossingPoint(true,1,yunlin.mainHalf/2,1.675)[1];
+    dashes.push(roadRows(inboundSolidStart,inboundEnd,z=>[-.029,.029].map(d=>make(z,entryWalk.road(z)*.5+d,grade(z)+.012))));
+    const arrows=[];
+    function laneArrow(side,fraction,z,turn){
+      const v=(u,a)=>{const atZ=z-side*a,width=side>0?entryWalk.road(atZ):halfRoad(atZ);
+        return make(atZ,side*(fraction*width+u),grade(atZ)+.014);};
+      const stem=(width,along)=>[v(-width,along),v(width,along)];
+      arrows.push([stem(.044,-.76),stem(.044,.31)],[stem(.17,.31),stem(0,.77)]);
+      if(turn){
+        const fork=(reach,back,front)=>[v(turn*reach,back),v(turn*reach,front)];
+        arrows.push([fork(.035,-.35,-.21),fork(.26,-.04,.06)],[fork(.255,-.15,.19),fork(.44,.02,.02)]);
+      }
     }
-    strips(scene,"云林路口转角人行道",sidewalk,turnPaths(.14,2.44),1.26);
-    strips(scene,"云林路口弧形缘石",curb,turnPaths(-.012,.14,true),.67);
+    for(const z of [-34.8,inboundEnd+3.24]){
+      laneArrow(1,.25,z,-1);laneArrow(1,.75,z,1);
+    }
+    const outwardZ=yunlin.crossingPoint(true,-1,-yunlin.mainHalf/2,-4.42)[1];
+    laneArrow(-1,.25,outwardZ,0);laneArrow(-1,.75,outwardZ,0);
+    strips(scene,"云林路口车道导向箭头",white,arrows);
+    function turnPaths(ends,inside,outside,bottom=false) {
+      const widths=Math.max(1,Math.ceil((outside-inside)/.25));
+      return ends.flatMap(([side,end])=>Array.from({length:widths},(_,n)=>{
+        const lo=lerp(inside,outside,n/widths),hi=lerp(inside,outside,(n+1)/widths);
+        const outer=yunlin.corner(side,end,hi);
+        const rise=([x,z],kerb=false)=>[x,grade(z)+(kerb?.002:vergeTop(x,z)),z];
+        const curve=yunlin.corner(side,end,lo).map((point,i)=>[rise(point,bottom),rise(outer[i])]);
+        const leg=roadRows(0,3.6,d=>[lo,hi].map((width,i)=>
+          rise(yunlin.point(side*(yunlin.mainEnd+d),end*(yunlin.crossHalf+width)),bottom && i===0)),.62);
+        // Adjacent quadrants wind in opposite directions; the asphalt has a single visible face.
+        for(const rows of [curve,leg]){
+          const [a,b]=rows[0],c=rows[1][0];
+          if((b[2]-a[2])*(c[0]-a[0])<(b[0]-a[0])*(c[2]-a[2]))rows.forEach(pair=>pair.reverse());
+        }
+        return [curve,leg];
+      }).flat());
+    }
+    const nearTurns=corners.filter(([,end])=>end>0),farTurns=corners.filter(([,end])=>end<0);
+    strips(scene,"绿岛外侧灰色转角",asphalt,turnPaths(nearTurns,0,2.44),1.72);
+    strips(scene,"云林路口转角人行道",asphalt,turnPaths(farTurns,.14,2.44),1.72);
+    strips(scene,"云林路口弧形缘石",curb,turnPaths(farTurns,-.012,.14,true),.67);
     const yunlinRoad=window.CAMPUS.roads.find(road=>road.id==="yunlin-road");
     const sideRows=x=>[-3.25,3.25].map(d=>{
       const z=crossZ(x)+d,lift=.012*smoothstep(Math.abs(x-streetCenter(z)),9,14);
@@ -209,9 +248,12 @@
     strips(scene,"大学路第一处横向路口",asphalt,[left,right],1.72);
     ribbon(scene,"综合训练馆北侧横路与过溪桥",asphalt,roadRows(-113,92,x=>
       [-secondHalf,secondHalf].map(d=>[x,grade(secondCrossZ(x)+d)+.018,secondCrossZ(x)+d])),1.72);
-    const westRoad=inner.sports.westRoad;
-    ribbon(scene,"大学路广场西口",asphalt,roadRows(westRoad.start,westRoad.end,px=>
-      [-westRoad.half,westRoad.half].map(d=>{const [x,z]=local(px,westRoad.z+d);return [x,grade(z)+.018,z];}),10),1.72);
+    // The first vertex of each branch row is the same vertex on the main carriageway.
+    ribbon(scene,"大学路广场西口",asphalt,mouth.map(([,edge])=>{
+      const py=plan(edge[0],edge[2])[1];
+      const [x,z]=local(plazaWestRoad.start,py);
+      return [edge,[x,grade(z),z]];
+    }),1.72);
     for(const py of [552.5,561.4]) for(let px=755.3;px<765.4;px+=.59) {
       crossing.push([px,px+.30].map(a=>[-.99,.99].map(d=>{
         const [x,z]=local(a,py+d);return [x,grade(z)+.032,z];
@@ -222,19 +264,44 @@
       crossing.push([x,x+.30].map(u=>[-1.02,1.02].map(v=>{
         const z=secondCrossZ(u)+offset+v;return [u,grade(z)+.032,z];
       })));
-    // The aerial shows four light bands between rounded kerbs.
-    const pale=new T.MeshStandardMaterial({color:0xc4b694,map:maps.slabs,roughness:.94,side:T.DoubleSide});
-    const bands=[],borders=[],stops=[];
+    // The asphalt shows through the four bands. Opposite arms carry opposite-facing chevrons.
+    const paint=new T.MeshStandardMaterial({roughness:.94,side:T.DoubleSide,transparent:true,
+      depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    paint.onBeforeCompile=s=>{
+      s.vertexShader="attribute vec3 stripeUV; varying vec3 crossUV; varying vec2 paintGround;\n"+s.vertexShader.replace("#include <begin_vertex>",
+        "#include <begin_vertex>\ncrossUV=stripeUV; paintGround=position.xz;");
+      s.fragmentShader="varying vec3 crossUV; varying vec2 paintGround;\n"+s.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
+        float phase=crossUV.y-abs(crossUV.x-.18)*1.28;
+        float aa=clamp(fwidth(phase)*.60,.009,.49);
+        float stroke=1.-smoothstep(.105-aa,.105+aa,abs(fract(phase+.5)-.5));
+        stroke=mix(stroke,.21,smoothstep(.48,1.23,fwidth(phase)));
+        float amber=step(3.,mod(floor(phase+.5),7.));
+        diffuseColor.rgb=mix(vec3(.80,.81,.78),vec3(.83,.49,.17),amber);
+        float fleck=fract(sin(dot(floor(paintGround*103.),vec2(19.4,73.9)))*4375.);
+        float close=1.-smoothstep(.30,.93,103.*max(fwidth(paintGround.x),fwidth(paintGround.y)));
+        float wear=.75+.068*sin(crossUV.y*1.82+crossUV.x*4.)-close*.23*step(.90,fleck);
+        float opening1=(1.-smoothstep(.022,.042,abs(crossUV.z-.27)))*smoothstep(-.1,.45,-crossUV.x);
+        float opening2=(1.-smoothstep(.027,.045,abs(crossUV.z-.61)))*smoothstep(-.2,.46,crossUV.x);
+        diffuseColor.a*=stroke*wear*(1.-max(opening1,opening2))*(1.-smoothstep(.91,.98,abs(crossUV.x)));`);
+    };
+    const bands=[],stripeUV=[],borders=[],stops=[];
     for(const side of [-1,1])for(const main of [true,false]) {
-      const center=side*(main?yunlin.crossEnd+.35:yunlin.mainEnd+.35);
-      const span=(main?yunlin.mainHalf:yunlin.crossHalf)-.05,half=main?.90:.80;
+      // The gate-side band spans the flared apron beyond the islands. The south one meets the narrower footways.
+      const span=(main?yunlin.mainHalf+(side>0?2.03:0):yunlin.crossHalf)-.05,half=main?.90:.80;
+      const vertex=(u,v,lift)=>{const [x,z]=yunlin.crossingPoint(main,side,u,v);return [x,grade(z)+lift,z];};
       const pair=(low,high,lift)=>roadRows(-span,span,u=>[low,high].map(v=>
-        main?at(u,center+v,lift):at(center+v,u,lift)),.79);
-      bands.push(pair(-half,half,.020));
-      borders.push(pair(-half,-half+.062,.027),pair(half-.062,half,.027));
-      if(main) stops.push(roadRows(.12,span,a=>[.70,.85].map(gap=>at(side*a,center+side*(half+gap),.015)),.79));
+        vertex(u,v,lift)),.48);
+      const rows=pair(-half,half,.012),count=main?(side>0?23:18):13;
+      bands.push(rows);
+      rows.forEach((_,i)=>{
+        const u=i/(rows.length-1),t=(main?side:-side)*count*u;
+        stripeUV.push(-1,t,u,1,t,u);
+      });
+      borders.push(pair(-half,-half+.041,.014),pair(half-.041,half,.014));
+      if(main) stops.push(roadRows(.12,yunlin.mainHalf-.05,a=>[.70,.85].map(gap=>vertex(side*a,side*(half+gap),.015)),.48));
     }
-    strips(scene,"云林路口四侧浅色过街带",pale,bands,.88);
+    const marking=strips(scene,"云林路口四侧浅色过街带",paint,bands);
+    marking.geometry.setAttribute("stripeUV",new T.Float32BufferAttribute(stripeUV,3));
     strips(scene,"云林路口过街带边线",white,borders);
     strips(scene,"大学路云林路口停止线",white,stops);
     strips(scene,"路面分道线",white,dashes);strips(scene,"路口人行横道",white,crossing);
@@ -276,9 +343,16 @@
     for(const {points,half,levels,roadEnd,isBank} of gardenSurfaces) {
       const edges=beside(points,half,(_x,_z,j)=>levels[j]);
       if(roadEnd!==undefined) {
-        for(const p of edges.at(roadEnd)){
-          p[0]=westEdge(p[2])+2.445;
-          p[1]=grade(p[2])+vergeTop(p[0],p[2]);
+        const mouth=points.at(roadEnd);
+        for(let j=0;j<points.length;j++){
+          const [x,z]=points[j],d=Math.max(0,x-gardenEdge(z));
+          if(Math.abs(z-mouth[1])>3 || d>1.8)continue;
+          const blend=1-smoothstep(d,0,1.8);
+          for(const p of edges[j]){
+            const verge=gardenEdge(p[2]);
+            p[0]=Math.max(verge,lerp(p[0],verge+d,blend));
+            p[1]=lerp(p[1],grade(p[2]),blend);
+          }
         }
       }
       if(isBank) {
@@ -304,8 +378,23 @@
     geometry.rotateX(-Math.PI/2);geometry.translate(0,waterLevel,0);
     const water=land.waterMaterial({reflectionWeight:.93,rippleStrength:.76});
     const lake=surface(scene,"文思湖东端水面",geometry,water);
-    land.reflectWater(lake,water.uniforms,waterLevel,
-      camera=>camera.name==="步行视角" && camera.position.x>9 && camera.position.z< -16 && camera.position.z> -78);
+    const lakeReach=camera=>camera.name==="校园航拍" || (camera.name==="步行视角" &&
+      camera.position.z< -16 && camera.position.z> -78 && camera.position.x>Math.min(9,gardenEdge(camera.position.z)-1.35));
+    const facingLake=new T.Vector3();
+    land.reflectWater(lake,water.uniforms,waterLevel,lakeReach,camera=>{
+      if(camera.name==="校园航拍")return true;
+      if(!lakeReach(camera))return false;
+      // The planted bank screens the water when walking along the road. A turn
+      // towards the lake opens that sightline before the visitor reaches its shore.
+      const {x,z}=camera.position;
+      if(x>=22)return true;
+      camera.getWorldDirection(facingLake);
+      if(facingLake.x<=.55)return false;
+      const verge=gardenEdge(z);
+      if(x>=verge)return true;
+      const opening=z+(verge-x)*facingLake.z/facingLake.x;
+      return Math.abs(opening+55)<1.65;
+    });
     const platform=new T.CylinderGeometry(1,1,1,84);
     const {position,normal,uv}=platform.attributes;
     for(let i=0;i<position.count;i++) {
@@ -369,13 +458,24 @@
     const base=new T.MeshStandardMaterial({color:0x838783,roughness:.80});
     const fixture=new T.MeshStandardMaterial({color:0x9d9f97,roughness:.39,metalness:.47});
     const glass=new T.MeshStandardMaterial({color:0xd4d5c5,roughness:.30});
+    // Seven low, round stones can be counted on the sunlit southeast corner of the aerial.
+    const stoneLine=yunlin.corner(-1,-1,.53);
+    for(let i=0;i<=12;i+=2){
+      const [x,z]=stoneLine[i],y=grade(z)+vergeTop(x,z);
+      part("云林路东南街角石墩",oval,base,x,y+.093,z,.126,.123,.126);
+      fixtures.push([x,z,.20]);
+    }
     const lightCurve=new T.CatmullRomCurve3([[0,0,0],[.05,.28,0],[.29,.50,0],[.82,.69,0],[1.56,.79,0]]
       .map(p=>new T.Vector3(...p)));
     const arm=new T.TubeGeometry(lightCurve,24,.032,8,false);
     for(const side of [-1,1]) {
       for(let z=-25+(side<0?5:0);z> -328;z-=17.6) {
         if(junctionDistance(streetCenter(z)+side*halfRoad(z),z)<1.8) continue;
-        const x=streetCenter(z)+side*(halfRoad(z)+2.61),y=terrain(x,z);
+        const half=entryWalk.half(side,z);
+        // Keep the island and junction mouth clear of the post that would fall on the through path.
+        if(half<=.42 && Math.abs(z-crossZ(streetCenter(z)+side*halfRoad(z)))<yunlin.crossEnd+1)continue;
+        const x=half>.42?entryWalk.mid(side,z)-side*(half-.32):streetCenter(z)+side*(halfRoad(z)+2.61);
+        const y=entryWalk.surface(x,z)??terrain(x,z);
         const yaw=side>0?Math.PI:0, height=4.37;
         part("路灯石座",round,base,x,y+.10,z,.17,.20,.17);
         roundPost("路灯下节",metal,[x,y+.13,z],[x,y+.74,z],.086);
@@ -667,7 +767,8 @@
     for(const {item,x,z,yaw} of streetBuildings)
       building(x,z,item.w,item.d,item.h*.76,yaw,{housing:item.kind==="housing",annex:item.annex,lakeRoof:item.lakeRoof});
 
-    const bannerZ=-72, mid=streetCenter(bannerZ)-.55, half=5.05;
+    const bannerZ=yunlin.point(0,-yunlin.crossEnd-8.9)[1],mid=streetCenter(bannerZ),half=halfRoad(bannerZ)+.30;
+    const bannerY=grade(bannerZ)+3.20;
     const clothGeo=new T.PlaneGeometry(2*half,.49,66,5),pos=clothGeo.attributes.position;
     for(let i=0;i<pos.count;i++) {
       const x=pos.getX(i),f=1-(x/half)**2;
@@ -675,10 +776,11 @@
     }
     clothGeo.computeVertexNormals();
     const cloth=new T.MeshStandardMaterial({map:samples.banner,color:0xe3d5ce,roughness:.96,side:T.DoubleSide});
-    surface(scene,"北门实拍中的横幅",clothGeo,cloth).position.set(mid,3.20,bannerZ);
+    surface(scene,"北门实拍中的横幅",clothGeo,cloth).position.set(mid,bannerY,bannerZ);
     for(const x of [mid-half-.16,mid+half+.16]) {
-      roundPost("横幅立杆",metal,[x,grade(bannerZ),bannerZ],[x,3.54,bannerZ],.036);
-      roundPost("横幅系绳",frame,[x,3.45,bannerZ],[x+Math.sign(mid-x)*.17,3.43,bannerZ],.009);
+      roundPost("横幅立杆",metal,[x,grade(bannerZ),bannerZ],[x,bannerY+.34,bannerZ],.036);
+      roundPost("横幅系绳",frame,[x,bannerY+.25,bannerZ],[x+Math.sign(mid-x)*.17,bannerY+.23,bannerZ],.009);
+      fixtures.push([x,bannerZ,.12]);
     }
 
     function finish() {
@@ -690,13 +792,17 @@
     return {fixtures, treePit, finish};
   }
 
-  function planting(scene,samples,props,trees) {
+  function* planting(scene,samples,props,trees) {
     let seed=23651;
     function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
     const range=(a,b)=>lerp(a,b,random());
     function openPlanting(x,z) {
       const corner=yunlin.clearance(x,z);
       if(corner!==null && corner<2.72)return false;
+      if(entryWalk.contains(z)){
+        const dx=x-streetCenter(z);
+        if(Math.abs(dx)<entryWalk.outer(dx<0?-1:1,z)+.83)return false;
+      }
       return inner.openPlanting(x,z) && shoreDistance(x,z)>1.65 && pathDistance(x,z)>1.75 && bridgeDistance(x,z)>2.0 && !onTerrace(x,z) &&
         (z> -19 || Math.abs(z-crossZ(x))>4.15 && Math.abs(x-streetCenter(z))>halfRoad(z)+1.70);
     }
@@ -704,15 +810,16 @@
       if(!openPlanting(trees[i][0],trees[i][1])) trees.splice(i,1);
     for(const side of [-1,1]) {
       for(let z=-24;z> -74;z-=range(4.5,7.15)) {
+        if(entryWalk.contains(z))continue;
         const x=streetCenter(z)+side*(halfRoad(z)+1.99+range(-.13,.13));
-        if(!openPlanting(x,z)) continue;
-        const h=range(5.2,8.6)*(side>0?1.04:.93);
+        if(!openPlanting(x,z))continue;
+        const h=window.CampusNorthApproachGround.gateTreeHeight(side,z)*range(.94,1.06);
         trees.push([x,z,h,range(2.56,3.87)]);
-        if(z> -83) props.treePit(x,z,.40);
+        props.treePit(x,z,.40);
       }
       for(let z=-26;z> -74;z-=range(4.7,7.7)) {
         const x=streetCenter(z)+side*range(12.4,18.9);
-        if(openPlanting(x,z)) trees.push([x,z,range(5.3,8.8),range(2.6,4.5)]);
+        if(openPlanting(x,z)) trees.push([x,z,side<0?range(4.8,6.6):range(5.3,8.2),range(2.6,4.5)]);
       }
     }
     for(let i=0;i<84;i++) {
@@ -720,6 +827,13 @@
       if(Math.abs(x-streetCenter(z))<15.5 || !openPlanting(x,z) || trees.some(t=>Math.hypot(t[0]-x,t[1]-z)<3.85)) continue;
       const spire=x<0 && z> -49 && i%3===0;
       trees.push([x,z,range(4.0,8.1),spire?range(.96,1.44):range(2.0,3.8),spire?"spire":"broadleaf"]);
+    }
+    // The aerial shows mature crowns reaching over both west corners and the opposite north tip.
+    for(const [x,z,h,r,lean] of [[11.1,-62.5,7.35,4.08,[-1.12,-.32]],
+      [10.9,-77.1,8.12,4.35,[-.87,.74]],[-11.5,-53.1,6.47,3.44,[.75,-.39]]]){
+      if(!openPlanting(x,z))continue;
+      for(let i=trees.length-1;i>=0;i--)if(Math.hypot(trees[i][0]-x,trees[i][1]-z)<2.6)trees.splice(i,1);
+      trees.push([x,z,h,r,"broadleaf",lean]);
     }
     // Leave sight gaps between trees at the water; the lake appears as a
     // sequence of glimpses from the garden path before the full open view.
@@ -757,10 +871,12 @@
     photoLeaves.computeVertexNormals();
     const twigMap=new T.CanvasTexture(window.CampusWalkPlanting.branchImage("broadleaf",random));
     twigMap.encoding=T.sRGBEncoding;twigMap.anisotropy=4;
-    const sheets=[[],[],[]], shadows=[], poseLeaf=new T.Object3D();
+    const sheets=[new Map(),new Map(),new Map()], shadows=[], poseLeaf=new T.Object3D();
+    const tileKey=(x,z)=>`${Math.floor(x/32)},${Math.floor(z/32)}`;
     function shrub(x,z,r,h) {
       const y=terrain(x,z)-.025;
       const turn=random()*Math.PI*2;
+      const tile=tileKey(x,z);
       // A shaded photographic core carries the overall colour. Individually
       // silhouetted terminal twigs wrap its perimeter and break up the outline.
       for(let j=0;j<25;j++) {
@@ -772,7 +888,9 @@
         poseLeaf.scale.set(r*(core?.99:range(.58,.85)),h*(core?.69:range(.58,.89)),r*(core?.55:.34));
         poseLeaf.updateMatrix();
         const light=core?range(.40,.53):range(.73,1.12)*(.81+.32*lift);
-        sheets[core?j%2:2].push([poseLeaf.matrix.clone(),new T.Color(light,light*range(.93,1.04),light*.91)]);
+        const layer=sheets[core?j%2:2];
+        if(!layer.has(tile))layer.set(tile,[]);
+        layer.get(tile).push([poseLeaf.matrix.clone(),new T.Color(light,light*range(.93,1.04),light*.91)]);
       }
       shadows.push([x,z,h,r]);
     }
@@ -789,15 +907,18 @@
       const z=range(-80,-23),side=i%3===0?-1:1;
       const x=streetCenter(z)+side*(halfRoad(z)+range(2.78,8.0));
       if(!openPlanting(x,z) || Math.sin(z*.28+x*.44)<-.07) continue;
+      if(entryWalk.contains(z) && pathDistance(x,z)<2.7)continue;
       shrub(x,z,range(.40,1.04),range(.35,.82));
     }
     for(const {points} of gardenPaths) for(let i=3;i<points.length-4;i+=3) {
       const [x,z]=points[i],off=range(1.6,2.9)*(i%2===0?-1:1);
       if(openPlanting(x+off,z) && Math.cos(z*.32)>.05) shrub(x+off,z,range(.45,1.05),range(.29,.68));
     }
-    const positions=[],colors=[],indices=[],tint=new T.Color();
+    const grass=new Map(),tint=new T.Color();
     const palette=[0x526c42,0x758749,0x8c994d,0x526f50,0x697b45,0x938b53];
+    yield;
     inner.plant({trees,shrub,tussock,treePit:props.treePit,range,scene,terrain,samples});
+    yield;
     for(let i=10;i<bankTrail.points.length-11;i+=7) {
       const [x,z]=bankTrail.points[i],offset=range(1.4,2.2)*(i%2===0?-1:1);
       if(openPlanting(x+offset,z)) shrub(x+offset,z,range(.45,1.0),range(.29,.70));
@@ -810,7 +931,7 @@
     }
     twigGeometry.computeVertexNormals();
     const foliageMaps=[samples.coolShrub,samples.warmShrub,twigMap];
-    for(const [i,items] of sheets.entries()) {
+    for(const [i,tiles] of sheets.entries()) {
       const mat=new T.MeshLambertMaterial({map:foliageMaps[i],alphaTest:.29,side:T.DoubleSide});
       mat.onBeforeCompile=s=>{
         s.vertexShader=s.vertexShader.replace("#include <defaultnormal_vertex>",`#include <defaultnormal_vertex>
@@ -821,11 +942,17 @@
           .replace("#include <normal_fragment_begin>",
           T.ShaderChunk.normal_fragment_begin.replace("normal = normal * faceDirection;",""));
       };
-      const mesh=new T.InstancedMesh(i===2?twigGeometry:photoLeaves,mat,items.length);
-      items.forEach(([matrix,c],j)=>{mesh.setMatrixAt(j,matrix);mesh.setColorAt(j,c);});
-      mesh.name="湖园林下灌丛";mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);
+      for(const items of tiles.values()) {
+        const mesh=window.CampusGeometry.instances(i===2?twigGeometry:photoLeaves,mat,items.map(([matrix])=>matrix));
+        items.forEach(([,color],j)=>mesh.setColorAt(j,color));
+        mesh.name="湖园林下灌丛";mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);
+      }
+      yield;
     }
     function tussock(x,y,z,size,count) {
+      const tile=tileKey(x,z);
+      if(!grass.has(tile))grass.set(tile,{positions:[],colors:[],indices:[]});
+      const {positions,colors,indices}=grass.get(tile);
       for(let j=0;j<count;j++) {
         const a=range(0,Math.PI*2),dx=Math.cos(a),dz=Math.sin(a),h=size*range(.40,1.06);
         const ox=x+dx*range(0,.08),oz=z+dz*range(0,.08);
@@ -840,7 +967,22 @@
         for(const l of [.62,.68,.89,.91,1.02,1.08,1.13]) colors.push(tint.r*l,tint.g*l,tint.b*l);
       }
     }
+    // Short turf in these narrow beds still shows grass between the trunks.
+    // A separate seed keeps the established planting on the lake and southern reach stable.
+    const landscapeSeed=seed,bedRandom=window.CampusWalkScenery.makeRandom(70413);
+    for(const side of [-1,1]){
+      for(let i=0;i<270;i++){
+        const z=lerp(entryWalk.tip(side)+.35,entryWalk.start-.35,bedRandom());
+        const half=entryWalk.half(side,z,entryWalk.kerb+.10);
+        if(half<=0)continue;
+        const x=entryWalk.mid(side,z)+(bedRandom()*2-1)*half;
+        if(Math.sin(x*3.1+z*1.1)+Math.cos(z*.91)<-.48)continue;
+        tussock(x,grade(z)+entryWalk.turfLift-.009,z,.042+bedRandom()*.096,5);
+      }
+    }
+    seed=landscapeSeed;
     for(let i=0;i<2400;i++) {
+      if(i && i%600===0)yield;
       const x=range(13,61),z=range(-68,-15),d=shoreDistance(x,z);
       if(d<-.32 || d>1.38 || onTerrace(x,z) || pathDistance(x,z)<1.30 ||
         Math.sin(z*.71+x*.24)+Math.cos(x*.53-z*.12)<-.6) continue;
@@ -859,11 +1001,7 @@
       const x=streetCenter(z)+side*(halfRoad(z)+range(2.70,4.68));
       if(openPlanting(x,z)) tussock(x,terrain(x,z)-.02,z,range(.16,.39),Math.floor(range(7,15)));
     }
-    const blades=new T.BufferGeometry();
-    blades.setAttribute("position",new T.Float32BufferAttribute(positions,3));
-    blades.setAttribute("color",new T.Float32BufferAttribute(colors,3));
-    blades.setIndex(indices);blades.computeVertexNormals();
-    surface(scene,"园路地被与湖岸水草",blades,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),true);
+    yield;
 
     const stones=[];
     for(let i=0;i<shore.length;i++) {
@@ -935,20 +1073,30 @@
       trailLeaves.setColorAt(i,tint.setHex(fallen[(i+3)%fallen.length]));
     }
     trailLeaves.name="文思湖岸径落叶";trailLeaves.receiveShadow=true;scene.add(trailLeaves);
+
+    inner.hydro.plant(tussock);
+    const grassMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+    for(const {positions,colors,indices} of grass.values()) {
+      const blades=new T.BufferGeometry();
+      blades.setAttribute("position",new T.Float32BufferAttribute(positions,3));
+      blades.setAttribute("color",new T.Float32BufferAttribute(colors,3));
+      blades.setIndex(indices);blades.computeVertexNormals();
+      surface(scene,"园路地被与湖岸水草",blades,grassMaterial,true);
+    }
     return shadows;
   }
 
   function* build(scene,maps,samples,asphalt,lawn,trees) {
     yield* buildGround(scene,lawn);
     yield;
-    const footway=roadAndFootways(scene,asphalt,samples,maps);
+    const footway=roadAndFootways(scene,asphalt,samples);
     yield;
     const water=lakeAndGarden(scene,maps,samples);
     yield;
     const {water:creek,attachPlaza}=yield* inner.build(scene,maps,samples,{surface,ribbon,strips,beside,terrain,asphalt});
     const props=furnishings(scene,maps,samples);
     yield;
-    const shrubShadows=planting(scene,samples,props,trees);
+    const shrubShadows=yield* planting(scene,samples,props,trees);
     yield;
     trees.push(...inner.hydro.trees);
     // Set the distant crowns back from the lake end so they frame the water.

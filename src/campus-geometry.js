@@ -47,6 +47,26 @@
     g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();
     const item=new T.Mesh(g,material);item.name=name;item.receiveShadow=true;group.add(item);return item;
   }
+  // Keep distance along each run for aggregate, timber and joints in stone kerbs.
+  function strips(group,name,material,paths,tile=1){
+    const vertices=[],uv=[],indices=[];
+    for(const rows of paths){
+      let distance=0;
+      const offset=vertices.length/3;
+      rows.forEach(([a,b],i)=>{
+        if(i)distance+=Math.hypot(a[0]-rows[i-1][0][0],a[2]-rows[i-1][0][2]);
+        const width=Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+        vertices.push(...a,...b);uv.push(0,distance/tile,width/tile,distance/tile);
+        if(i){const k=offset+2*i;indices.push(k-2,k-1,k,k-1,k+1,k);}
+      });
+    }
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute("position",new T.Float32BufferAttribute(vertices,3));
+    geometry.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
+    geometry.setIndex(indices);geometry.computeVertexNormals();
+    const part=new T.Mesh(geometry,material);part.name=name;part.receiveShadow=true;group.add(part);
+    return part;
+  }
   function strip(group,name,rows,start,end,height,material){
     const pos=[],uv=[];
     let last=null;
@@ -72,8 +92,39 @@
     g.computeVertexNormals();const m=new T.Mesh(g,mat);m.name=name;m.receiveShadow=true;group.add(m);return m;
   }
 
+  // Subdivide shared edges at identical midpoints before evaluating the road grade.
+  // Large triangles drawn only between kerbs can sink below the terrain in the middle.
+  function gradedPatch(group,name,outline,level,material,spacing=.9){
+    const points=outline.map(([x,z])=>new T.Vector2(x,-z)),positions=[],uv=[];
+    const limit=spacing*spacing;
+    function triangle(a,b,c){
+      const ab=a.distanceToSquared(b),bc=b.distanceToSquared(c),ca=c.distanceToSquared(a);
+      if(Math.max(ab,bc,ca)<=limit){
+        for(const p of [a,b,c]){
+          positions.push(p.x,level(p.x,-p.y),-p.y);uv.push(p.x/2.55,-p.y/2.55);
+        }
+        return;
+      }
+      if(bc>ab && bc>=ca){[a,b,c]=[b,c,a];}
+      else if(ca>ab){[a,b,c]=[c,a,b];}
+      const mid=new T.Vector2().addVectors(a,b).multiplyScalar(.5);
+      triangle(a,mid,c);triangle(mid,b,c);
+    }
+    for(const [a,b,c] of T.ShapeUtils.triangulateShape(points,[]))triangle(points[a],points[b],points[c]);
+    return mesh(group,name,positions,uv,material);
+  }
+
+  class BoundedInstances extends T.InstancedMesh {
+    copy(source,recursive) {
+      super.copy(source,recursive);
+      // The local Three.js frustum uses this per-batch sphere. A landmark clone needs it too.
+      if(source.boundingSphere)this.boundingSphere=source.boundingSphere.clone();
+      return this;
+    }
+  }
+
   function instances(geometry,material,matrices){
-    const mesh=new T.InstancedMesh(geometry,material,matrices.length);
+    const mesh=new BoundedInstances(geometry,material,matrices.length);
     if(!geometry.boundingBox)geometry.computeBoundingBox();
     const bounds=new T.Box3(),piece=new T.Box3();
     matrices.forEach((matrix,i)=>{
@@ -113,5 +164,5 @@
     return {put,box,rod,flush};
   }
 
-  window.CampusGeometry = { makeCorridor, beside, mesh, strip, patch, batch, instances };
+  window.CampusGeometry = { makeCorridor, beside, mesh, strip, strips, patch, gradedPatch, batch, instances };
 })();

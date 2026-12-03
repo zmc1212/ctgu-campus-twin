@@ -2,17 +2,26 @@
   const T = window.THREE;
   const northGate = window.CampusNorthGate;
   const gateStreet=window.CampusNorthGateStreet;
+  const portrait={x:540,focal:2282,eye:.655,z:17.13};
+  const stepPhoto={x:640,focal:1318.3,eye:.860,z:5.838,roll:.0044};
+  const walkGateSpan=.99;
   const gateStops = {
     ...gateStreet.stops,
-    "north-gate": { place:"北大门 · 峡尽天开", hint:"绕过校名石，穿过门翼可沿大学路走向文思湖", x:0, z:northGate.photo.z,
+    "north-gate": { place:"北大门 · 峡尽天开", hint:"面向校名石，沿右手边校徽旁的步道穿过门廊，就是大学路", x:0, z:northGate.photo.z, lens:northGate.photo,
       look:[0,northGate.photo.eye+(northGate.photo.horizon-341)*northGate.photo.z/northGate.photo.focal,0] },
+    "north-gate-portrait": {place:"北大门 · 校名石合影位",hint:"从草坪前看校名石与西翼校徽，向前走可登上弧形石阶",
+      x:-.073,z:portrait.z,look:[.057,1.51,0],lens:portrait},
+    "north-gate-steps": {place:"北大门 · 校名石阶前近景",hint:"从石阶前看石板拼缝、四盏投光灯和西翼校徽",
+      x:1.354,z:stepPhoto.z,look:[.769,.601,.37],lens:stepPhoto},
   };
   let campusStops = {};
-  const needsCampus = id => !Object.hasOwn(gateStops, id);
+  const needsCampus = id => !Object.hasOwn(gateStops,id);
   const getStop = id => Object.hasOwn(gateStops, id) ? gateStops[id] :
-    Object.hasOwn(campusStops, id) ? campusStops[id] : undefined;
+    Object.hasOwn(campusStops,id)?campusStops[id]:
+    Object.hasOwn(window.CampusNorthApproachGround.stops,id)?window.CampusNorthApproachGround.stops[id]:undefined;
   const keys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
-  const gateLoadingLine = -10.5;
+  const gateLoadingLine = -17.8;
+  const alongShopfront=(x,z)=>x< -8.55 && z> -5.5;
 
   function* buildDistantTerrain(scene) {
     const {southApproach,shuttle,humanities,xinyuan}=window.CampusWalkLandscape;
@@ -54,7 +63,7 @@
     scene.add(hills);
   }
 
-  function create(renderer, visitStop, onPlaceChange) {
+  function create(renderer, visitStop, onPlaceChange, softwareRenderer) {
     let landscape,libraryLobby,humanities,shuttle,xiling,connection;
     let springStops={},southStops={},northStops={};
     let dirty = true;
@@ -103,6 +112,9 @@
         };
         campusReady=true;
         requestRender();
+      }).catch(error=>{
+        campusMaterials=null;
+        throw error;
       });
       await campusMaterials;
     }
@@ -142,7 +154,9 @@
     }
     const camera = new T.PerspectiveCamera(56, 1, 0.043, 950);
     camera.name = "步行视角";
+    const drawingSize=new T.Vector2();
     const canvas = renderer.domElement;
+    const viewport = document.getElementById("viewport");
     const loadingPanel = document.getElementById("walk-loading");
     const loadingMessage = document.getElementById("walk-loading-message");
     const loadingProgress = document.getElementById("walk-progress");
@@ -150,7 +164,12 @@
     const loadingMeter = document.getElementById("walk-loading-progress");
     const loadingHint = document.getElementById("walk-loading-hint");
     const loadingRetry = document.getElementById("walk-loading-retry");
-    loadingRetry.addEventListener("click",()=>location.reload());
+    loadingRetry.addEventListener("click",()=>{
+      if(!mapLoad?.retry){location.reload();return;}
+      const retry=mapLoad.retry,blocking=loadingPanel.dataset.blocking==="true";
+      finishMapLoad();
+      retry(blocking);
+    });
     const quality = document.getElementById("walk-quality");
     const placeLabel = document.getElementById("walk-place");
     const hintLabel = document.getElementById("walk-hint");
@@ -171,11 +190,13 @@
     let lastFrame = 0;
     let yaw = 0;
     let pitch = 0;
+    let roll = 0;
     let stride = 0;
     let drag = null;
     let focusStop = "square", placePending = false;
-    let gateVisit, atGate=false, photoPose=false, photoEyeLift=0, onCreekBridge=false;
-    let creekSpring=false,plazaBackdropReady=false;
+    let gateVisit, atGate=false, photoPose, photoEyeLift=0, gateSpan=walkGateSpan, onCreekBridge=false;
+    let photoDeparture;
+    let creekSpring=false,plazaBackdropReady=false,plazaProgramsReady=false;
     let firstFrameAt=Infinity,mapLoad;
     const lastPreload=new T.Vector2();
     const qualityKey="ctgu-walk-quality";
@@ -183,12 +204,34 @@
     camera.userData.smoothWalk=quality.value==="smooth";
     quality.addEventListener("change",()=>{
       camera.userData.smoothWalk=quality.value==="smooth";
+      updateRenderBudget();
       try { localStorage.setItem(qualityKey,quality.value); } catch {}
       if(!atGate && grounds)aimBankShadows(camera.position.x,camera.position.z);
       requestRender();
       quality.blur();
     });
     let libraryFloor="ground", escalatorTravel=0;
+
+    function updateRenderBudget() {
+      const smooth=active && camera.userData.smoothWalk;
+      camera.userData.softwareWalk=Boolean(smooth && softwareRenderer);
+      renderer.getSize(drawingSize);
+      const limit=camera.userData.softwareWalk?540000:2160000;
+      const ratio=Math.min(window.devicePixelRatio || 1,1.65,
+        smooth?Math.sqrt(limit/Math.max(1,drawingSize.x*drawingSize.y)):Infinity);
+      if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
+      const shadows=!camera.userData.softwareWalk;
+      if(renderer.shadowMap.enabled!==shadows) {
+        renderer.shadowMap.enabled=shadows;
+        plazaProgramsReady=false;
+        const materials=new Set();
+        for(const view of [scene,gateVisit?.scene])view?.traverse(({material})=>{
+          if(Array.isArray(material))material.filter(Boolean).forEach(surface=>materials.add(surface));
+          else if(material)materials.add(material);
+        });
+        for(const material of materials)material.needsUpdate=true;
+      }
+    }
 
     function eyeHeight(x, z) {
       if (atGate) return northGate.walkHeight(x,z)+eye+photoEyeLift;
@@ -200,6 +243,7 @@
       const horizontal = Math.cos(pitch);
       vector.set(Math.sin(yaw) * horizontal, Math.sin(pitch), -Math.cos(yaw) * horizontal).add(camera.position);
       camera.lookAt(vector);
+      if(roll)camera.rotateZ(roll);
     }
 
     function readPlace(id) {
@@ -228,9 +272,9 @@
     }
 
     function needsPlazaBackdrop(x,z) {
-      if(plazaBackdropReady || !connection)return false;
+      if((plazaBackdropReady && plazaProgramsReady) || !connection)return false;
       const [u,v]=connection.squarePos(x,z);
-      return u> -126 && u< -50 && v> -39 && v<9;
+      return u> -126 && u< -50 && v> -43 && (v<10 || (u< -89 && v<43));
     }
 
     function attachPlazaBackdrop() {
@@ -245,7 +289,7 @@
       const north=gateScene();
       if(!campusReady)return;
       if(z< -13.5)north.prepareApproach();
-      if(needsPlazaBackdrop(x,z)) {
+      if(!plazaBackdropReady && needsPlazaBackdrop(x,z)) {
         prepareCampus(-67,0);
         attachPlazaBackdrop();
       }
@@ -263,11 +307,14 @@
     const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
     const afterPaint=async()=>{await nextFrame();await nextFrame();};
 
-    async function runInFrames(advance, current, stage) {
+    async function runInFrames(advance, current, stage, budgetMs=0) {
       while(current()) {
-        const step=advance();
-        if(step.done)return;
-        if(step.value)stage(step.value);
+        const deadline=performance.now()+budgetMs;
+        do {
+          const step=advance();
+          if(step.done)return;
+          if(step.value)stage(step.value);
+        } while(performance.now()<deadline && current());
         await nextFrame();
       }
     }
@@ -275,10 +322,10 @@
     async function prepareStop(id,current,stage) {
       const stop=getStop(id);
       if(!stop)return;
-      if(!needsCampus(id) || Object.hasOwn(northStops,id)) {
+      if(Object.hasOwn(gateStops,id) || Object.hasOwn(northStops,id)) {
         const north=gateScene();
-        if(campusReady && stop.z< -13.5)await runInFrames(()=>north.advanceApproach(false),current,stage);
-        if(!current() || !needsPlazaBackdrop(stop.x,stop.z))return;
+        if(campusReady && stop.z< -13.5)await runInFrames(()=>north.advanceApproach(false),current,stage,8);
+        if(!current() || plazaBackdropReady || !needsPlazaBackdrop(stop.x,stop.z))return;
         await prepareGround(-67,0,false,current,stage);
         if(current())attachPlazaBackdrop();
       } else await prepareGround(stop.x,stop.z,false,current,stage);
@@ -325,8 +372,8 @@
       loadingHint.hidden=!blocking;
       loadingRetry.hidden=true;
       loadingMeter.hidden=false;
-      if(blocking || !revealDelay)job.show();
-      else job.timer=setTimeout(job.show,revealDelay);
+      if(blocking || revealDelay===0)job.show();
+      else if(revealDelay!=null)job.timer=setTimeout(job.show,revealDelay);
       try {
         // Commit the HUD to the screen before any model or GPU setup can take over.
         await afterPaint();
@@ -349,24 +396,37 @@
 
     function loadNorthApproach(blocking) {
       loadWalkArea("正在加载北门沿线",async ({current,stage,files})=>{
+        mapLoad.retry=loadNorthApproach;
         await loadCampus(files);
         if(!current())return;
+        delete mapLoad.retry;
         stage("正在生成北门沿线");
         await afterPaint();
         if(!current())return;
         const north=gateScene();
         await runInFrames(()=>north.advanceApproach(true),current,stage);
-      },blocking);
+      },blocking,null);
+    }
+
+    function exploreGate() {
+      viewport.toggleAttribute("data-on-foot",true);
+      const {x,z}=camera.position;
+      // Circling the inscription brings the inner avenue into view before the visitor faces down it.
+      if(!gateVisit.approachReady && !mapLoad && !alongShopfront(x,z) && Math.abs(x)<17 && z<21 && z>gateLoadingLine)
+        loadNorthApproach(false);
     }
 
     function loadPlazaBackdrop(x,z,blocking) {
       loadWalkArea("正在准备求索广场",async ({current,stage})=>{
         await prepareGround(x,z,true,current,stage);
         if(!current())return;
-        stage("正在绘制求索广场");
-        await afterPaint();
-        if(current())attachPlazaBackdrop();
-      },blocking);
+        attachPlazaBackdrop();
+        if(plazaProgramsReady)return;
+        stage("正在准备求索广场材质");
+        const software=camera.userData.softwareWalk;
+        await window.CampusWalkScenery.preparePrograms(renderer,scene,camera,current,true);
+        if(current() && camera.userData.softwareWalk===software)plazaProgramsReady=true;
+      },blocking,240);
     }
 
     function cancelPending() {
@@ -402,9 +462,9 @@
         if(!gateVisit?.approachReady && connection.westHandoff(x+dx*9/length,z+dz*9/length,false))loadNorthApproach(false);
         return;
       }
-      const aheadZ=z+dz*9/length;
-      if(aheadZ<gateLoadingLine && !gateVisit.approachReady)loadNorthApproach(false);
-      else if(needsPlazaBackdrop(x+dx*9/length,aheadZ))loadPlazaBackdrop(-67,0,false);
+      if(!gateVisit.approachReady && !alongShopfront(x,z) && Math.abs(x)<22 && dz<0 && z+dz*26/length<gateLoadingLine)
+        loadNorthApproach(false);
+      else if(needsPlazaBackdrop(x+dx*9/length,z+dz*9/length))loadPlazaBackdrop(-67,0,false);
     }
 
     function plazaSeason(spring) {
@@ -453,9 +513,13 @@
       onCreekBridge=false;
       libraryFloor=stop.floor??"ground";
       creekSpring=Object.hasOwn(springStops,id);
-      photoPose=id==="north-gate";
-      atGate=!needsCampus(id) || Object.hasOwn(northStops,id);
-      photoEyeLift=photoPose ? northGate.photo.eye-eye : 0;
+      photoPose=stop.lens;
+      roll=photoPose?.roll??0;
+      atGate=Object.hasOwn(gateStops,id) || Object.hasOwn(northStops,id);
+      photoEyeLift=photoPose ? photoPose.eye-eye-northGate.walkHeight(stop.x,stop.z) : 0;
+      gateSpan=photoPose ? photoPose.x/photoPose.focal : walkGateSpan;
+      photoDeparture=photoPose?{distance:0,lift:photoEyeLift,span:gateSpan,roll}:null;
+      viewport.toggleAttribute("data-on-foot",id==="north-gate-walk-in" || id==="yunlin-crossing");
       if(atGate)prepareGateAt(stop.x,stop.z);
       else prepareCampus(stop.x,stop.z);
       plazaSeason(atGate || Object.hasOwn(southStops,id));
@@ -483,7 +547,7 @@
       // Library-local X becomes campus Z after rotating the building.
       const dz = (-Math.cos(yaw) * forward + Math.sin(yaw) * across + beltSpeed) * distance;
       // Keep a stretch of the rendered entrance road in view while the next section loads.
-      if(atGate && !gateVisit.approachReady && z+dz<gateLoadingLine && x+dx> -11.89 && x+dx< 21) {
+      if(atGate && !gateVisit.approachReady && z+dz< -18 && window.CampusNorthApproachGround.entryWalk.surface(x+dx,z+dz)===null) {
         loadNorthApproach(true);
         return false;
       }
@@ -524,7 +588,7 @@
       }
       if(!tryStep(x+dx,z+dz) && !tryStep(x+dx,z))tryStep(x,z+dz);
       if(nextX===x && nextZ===z) return false;
-      if(enterPlaza && (!plazaBackdropReady || !grounds?.readyAt(u,v))) {
+      if(enterPlaza && (!plazaBackdropReady || !plazaProgramsReady || !grounds?.readyAt(u,v))) {
         loadPlazaBackdrop(u,v,true);
         return false;
       }
@@ -548,7 +612,9 @@
         yaw+=enterPlaza?-connection.bearing:connection.bearing;
         if(leavePlaza && !plazaBackdropReady)attachPlazaBackdrop();
         else plazaSeason(true);
-        atGate=leavePlaza;photoPose=false;photoEyeLift=0;libraryFloor="ground";
+        atGate=leavePlaza;photoPose=null;photoEyeLift=0;gateSpan=walkGateSpan;libraryFloor="ground";
+        photoDeparture=null;
+        viewport.toggleAttribute("data-on-foot",atGate);
         focusStop=atGate?"square-bridge":"river";
         updateLens();orient();readPlace(focusStop);
         beginView();
@@ -560,10 +626,17 @@
         if(v> -144 && v< -101) updateLens();
         const moved=camera.position.x!==x || camera.position.z!==z;
         if(moved) {
-          photoPose=false;
-          const distanceWalked=Math.hypot(camera.position.x-x,camera.position.z-z);
-          photoEyeLift=Math.max(0,photoEyeLift-.48*distanceWalked);
-          const p=camera.position;
+          photoPose=null;
+          exploreGate();
+          if(photoDeparture) {
+            photoDeparture.distance+=Math.hypot(p.x-x,p.z-z);
+            const blend=T.MathUtils.smoothstep(photoDeparture.distance,0,6.6);
+            photoEyeLift=photoDeparture.lift*(1-blend);
+            roll=photoDeparture.roll*(1-blend);
+            gateSpan=T.MathUtils.lerp(photoDeparture.span,walkGateSpan,blend);
+            updateLens();
+            if(blend===1)photoDeparture=null;
+          }
           const next=gateStreet.region(p.x,p.z) || (campusReady && window.CampusNorthApproach.region(p.x,p.z)) ||
             (p.z> -20?"north-gate":"north-avenue");
           if(next!==focusStop) { focusStop=next;readPlace(next); }
@@ -617,6 +690,7 @@
     });
     canvas.addEventListener("pointermove", (event) => {
       if (!drag || drag.pointer !== event.pointerId) return;
+      if(atGate && (event.clientX!==drag.x || event.clientY!==drag.y))exploreGate();
       const gain = event.pointerType === "touch" ? 0.0066 : 0.0049;
       yaw += (event.clientX - drag.x) * gain;
       pitch = T.MathUtils.clamp(pitch - (event.clientY - drag.y) * gain, -1.25, 1.29);
@@ -638,13 +712,13 @@
         if (!active || event.button !== 0) return;
         event.preventDefault();
         button.setPointerCapture(event.pointerId);
-        held.set(event.pointerId, { key, since: performance.now() });
+        held.set(event.pointerId, { key, since: performance.now(), walking: false });
         button.classList.add("is-held");
       });
       for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
         button.addEventListener(type, (event) => {
           const hold = held.get(event.pointerId);
-          if (hold && type === "pointerup" && performance.now() - hold.since < 160) {
+          if (hold && type === "pointerup" && !hold.walking) {
             move(...vectors[key], 0.46);
             dirty = true;
           }
@@ -669,7 +743,14 @@
       });
     }
     function tick(time) {
+      if(firstFrameAt!==Infinity && !mapLoad && connection) {
+        const {x,z}=camera.position;
+        if(atGate && needsPlazaBackdrop(x,z))loadPlazaBackdrop(-67,0,false);
+        else if(!atGate && !gateVisit?.approachReady && connection.westHandoff(x-8,z,false))loadNorthApproach(false);
+      }
       if(time-firstFrameAt>450) {
+        if(atGate && focusStop==="north-gate-walk-in" && !gateVisit.approachReady && !mapLoad)
+          loadNorthApproach(false);
         if(atGate && camera.position.z> -25 && !gateRefining) {
           gateRefining=true;
           northGate.refineMaterials().then(()=>requestRender(false),()=>{});
@@ -677,16 +758,30 @@
         reflections.nearby(atGate?gateVisit.scene:scene,camera.position.x,camera.position.z,atGate);
       }
       const elapsed = previousTime == null ? 0 : (time - previousTime) / 1000;
-      const dt = Math.min(.1,elapsed);
+      const dt = Math.min(.24,elapsed);
       const beltTime = Math.min(2,elapsed);
       previousTime = time;
       const has = (...codes) => codes.some((code) => keyDown.has(code));
-      const button = (value) => [...held.values()].some((event) => event.key === value);
-      const forward = Number(has("KeyW", "ArrowUp") || button("forward")) - Number(has("KeyS", "ArrowDown") || button("back"));
-      const across = Number(has("KeyD") || button("right")) - Number(has("KeyA") || button("left"));
+      const heldDirections = new Set();
+      for (const hold of held.values()) {
+        // A short tap takes one step on release. Start continuous travel only after the hold threshold.
+        if (time - hold.since >= 160) {
+          hold.walking = true;
+          heldDirections.add(hold.key);
+        }
+      }
+      const forward = Number(has("KeyW", "ArrowUp") || heldDirections.has("forward")) - Number(has("KeyS", "ArrowDown") || heldDirections.has("back"));
+      const across = Number(has("KeyD") || heldDirections.has("right")) - Number(has("KeyA") || heldDirections.has("left"));
       const turn = Number(has("ArrowRight")) - Number(has("ArrowLeft"));
       const factor = 1 - Math.exp(-13 * dt);
-      const speed = has("ShiftLeft", "ShiftRight") ? 2.6 : 1.62;
+      let byEntrance=0;
+      if(atGate){
+        const {x,z}=camera.position, smooth=T.MathUtils.smoothstep;
+        const roadside=1-smooth(Math.abs(x-window.CampusNorthApproachGround.streetCenter(z)),12.8,17);
+        byEntrance=Math.max(smooth(z,-56,-30),smooth(z,-94,-82)*roadside);
+      }
+      // The gate model uses 1.86 metres per world unit, including the visitor's eye height.
+      const speed = has("ShiftLeft", "ShiftRight") ? 2.6 : T.MathUtils.lerp(1.62,.84,byEntrance);
       const wish = new T.Vector2(across, forward);
       if (wish.lengthSq() > 1) wish.normalize();
       motion.lerp(wish.multiplyScalar(speed), factor);
@@ -702,20 +797,33 @@
           carried=true;
         }
       }
-      const walking = motion.lengthSq() > 0.0008 && move(motion.y,motion.x,dt);
-      if (walking) stride += dt * 7.6;
-      const bob = !reducedMotion.matches && walking ? 0.018 * Math.sin(stride) : 0;
+      let walking=false;
+      const beforeX=camera.position.x,beforeZ=camera.position.z,startedAtGate=atGate;
+      if(motion.lengthSq()>.0008){
+        // Catch up part of a slow frame without skipping a collision or a scene boundary.
+        const steps=Math.ceil(dt/.08);
+        for(let i=0;i<steps && move(motion.y,motion.x,dt/steps);i++)walking=true;
+      }
+      if (walking) {
+        const travel=startedAtGate===atGate?Math.hypot(camera.position.x-beforeX,camera.position.z-beforeZ):0;
+        stride+=T.MathUtils.lerp(dt*7.6,travel*1.86*2*Math.PI/.79,byEntrance);
+      }
+      const bob = !reducedMotion.matches && walking ? T.MathUtils.lerp(.018,.012,byEntrance)*Math.sin(stride) : 0;
       const elevation = eyeHeight(camera.position.x, camera.position.z) + bob;
       const rise = Math.abs(camera.position.y - elevation) > 0.002;
       if (rise) camera.position.y = T.MathUtils.lerp(camera.position.y, elevation, reducedMotion.matches ? 1 : factor);
-      if (turn) yaw += turn * dt * 1.38;
+      if (turn) {
+        yaw += turn * dt * 1.38;
+        if(atGate)exploreGate();
+      }
       if (walking || carried || rise || turn) {
         orient();
         dirty = true;
       }
       const creekInView = camera.position.x < -70 || Math.sin(yaw) < 0.15;
-      const animateCreek = !atGate && creekInView && !reducedMotion.matches;
-      const animateLake=atGate && !reducedMotion.matches && (focusStop.startsWith("wensi-") ||
+      const animateWater=!camera.userData.softwareWalk && !reducedMotion.matches;
+      const animateCreek = !atGate && creekInView && animateWater;
+      const animateLake=atGate && animateWater && (focusStop.startsWith("wensi-") ||
         ["creek-avenue","avenue-crossing","training-bank","gym-front","sports-quay","square-bridge"].includes(focusStop));
       const animateEscalator=!atGate && !reducedMotion.matches && Math.abs(camera.position.z)<9.8 &&
         camera.position.x> -9.2 && camera.position.x<4;
@@ -723,7 +831,8 @@
       if (dirty || ((animateCreek || animateLake || animateEscalator) && time - lastFrame >= 90)) {
         if(atGate) { gateVisit.followSun(renderer,camera);gateVisit.updateWater(time/1000); }
         else {
-          grounds.updateDetail(camera.position.x,camera.position.z,camera.userData.smoothWalk);
+          const {smoothWalk,softwareWalk}=camera.userData;
+          grounds.updateDetail(camera.position.x,camera.position.z,smoothWalk,softwareWalk);
           if (animateEscalator) grounds.library?.animateEscalators(escalatorTravel);
           grounds.animate(time / 1000);
         }
@@ -740,7 +849,7 @@
 
     function updateLens(x=camera.position.x,z=camera.position.z) {
       const plazaFov=camera.aspect<.78?68:56;
-      const gateFov=T.MathUtils.radToDeg(2*Math.atan(Math.min(.85,512/northGate.photo.focal/camera.aspect)));
+      const gateFov=T.MathUtils.radToDeg(2*Math.atan(Math.min(.85,gateSpan/camera.aspect)));
       const fov=atGate?(connection?T.MathUtils.lerp(gateFov,plazaFov,T.MathUtils.smoothstep(connection.squarePos(x,z)[1],-144,-103)):gateFov):plazaFov;
       if(camera.fov!==fov) camera.fov=fov;
       camera.updateProjectionMatrix();
@@ -751,18 +860,20 @@
       const pullback=camera.aspect<.64
         ? T.MathUtils.lerp(1.1,5.3,T.MathUtils.smoothstep(camera.aspect,.46,.64))
         : 12;
-      return northGate.photo.z+Math.min(pullback,12*Math.max(0,512/northGate.photo.focal/span-1));
+      return photoPose.z+Math.min(pullback,12*Math.max(0,gateSpan/span-1));
     }
 
     function size(width, height) {
       camera.aspect = width / height;
       updateLens();
+      updateRenderBudget();
       if(atGate && photoPose) camera.position.z=photoDistance();
       dirty = true;
     }
 
     function setActive(next) {
       active = next;
+      updateRenderBudget();
       if(!next)cancelPending();
       previousTime = null;
       dirty = true;
@@ -770,6 +881,15 @@
     }
 
     return { tick, size, jump, setActive, gateReady, loadCampus, prepareStop, cancelPending,
+      async createRainFlight(mode,stage) {
+        const gate=gateScene();
+        await Promise.all([northGate.refineMaterials(),reflections.prepareNingju(gate.scene)]);
+        if(!plazaBackdropReady) {
+          await prepareGround(-67,0,false,()=>true,stage);
+          attachPlazaBackdrop();
+        }
+        return window.CampusRainFlight.create(renderer,gate,camera,softwareRenderer,mode);
+      },
       prepareDrawing:current=>window.CampusWalkScenery.preparePrograms(renderer,atGate?gateVisit.scene:scene,camera,current),
       get stop() { return focusStop; }, get atNorthGate() { return atGate; } };
   }

@@ -2,9 +2,6 @@
   const T=window.THREE,{lerp,smoothstep}=T.MathUtils,{patch}=window.CampusGeometry;
   const rect=(x0,z0,x1,z1)=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]];
   // The blue-roofed corner and the long tower are separate footprints in the aerial view.
-  const mall=[[-22.85,12.05],[-20.84,21.48],[-24.96,25.51],[-29.23,25.68],
-    [-34.31,22.56],[-35.25,16.22],[-31.95,12.08],[-28.45,10.60]];
-  const annex=[[-12.15,.74],[-12.8,10.6],[-16.3,17.43],[-22.7,17.43],[-27.35,13.4],[-28.04,.59]];
   const exchange={front:-14.85,back:-24.43,south:-17.0,north:9.42};
   const buildings=[
     [-39.7,8.2,13.6,7.4,11.2,-.14,0xcbbb9d],[-52.0,24.9,16.7,8.6,15.5,.02,0xbfb3a4],
@@ -19,7 +16,7 @@
   ];
   const parking=[[-22.84,29.61,.05],[-24.45,29.59,.07],[-26.49,29.6,.03],[-17.04,30.52,.05],
     [-16.51,28.58,Math.PI/2-.07],[-36.2,33.08,Math.PI-.06],[-39.22,33.08,Math.PI-.08],
-    [-13.76,15.98,.021],[-6.9,76.25,.085],[5.68,84.24,Math.PI-.045],[-29.5,47.65,1.52]];
+    [-20.91,29.64,.021],[-6.9,76.25,.085],[5.68,84.24,Math.PI-.045],[-29.5,47.65,1.52]];
   const hillTint=(x,z)=>.5+.30*Math.sin(x*.28+z*.20)+.15*Math.sin(x*.12-z*.31);
   // Relative rise from the campus elevation grid, smoothed through the junction.
   const northGrade=z=>-.023+3.07*smoothstep(z,54,109)-.88*smoothstep(z,111,152);
@@ -31,16 +28,8 @@
   }
 
   function blocks(x,z){
-    const inFootprint=outline=>{
-      let inside=false;
-      for(let i=0,j=outline.length-1;i<outline.length;j=i++){
-        const [a,b]=outline[i],[u,v]=outline[j];
-        if((b>z)!==(v>z) && x<(u-a)*(z-b)/(v-b)+a)inside=!inside;
-      }
-      return inside;
-    };
     const inExchange=x>exchange.back && x<exchange.front && z>exchange.south && z<exchange.north;
-    return inExchange||inFootprint(mall)||inFootprint(annex)||parking.some(([a,b,facing])=>{
+    return inExchange||window.CampusNingju.blocks(x,z)||parking.some(([a,b,facing])=>{
       const u=x-a,v=z-b,cs=Math.cos(facing),sn=Math.sin(facing);
       return Math.abs(u*cs-v*sn)<.64 && Math.abs(u*sn+v*cs)<1.38;
     });
@@ -74,11 +63,6 @@
   function mesh(group,name,g,m){
     const item=new T.Mesh(g,m);item.name=name;item.castShadow=item.receiveShadow=true;group.add(item);return item;
   }
-  function solid(group,name,outline,bottom,top,m){
-    const shape=new T.Shape(outline.map(([x,z])=>new T.Vector2(x,-z)));
-    const g=new T.ExtrudeGeometry(shape,{depth:top-bottom,steps:1,bevelEnabled:false});
-    g.rotateX(-Math.PI/2);g.translate(0,bottom,0);return mesh(group,name,g,m);
-  }
   function face(a,b,center){
     const w=Math.hypot(b[0]-a[0],b[1]-a[1]),dx=(b[0]-a[0])/w,dz=(b[1]-a[1])/w;
     const side=Math.sign(dz*(a[0]-center[0])-dx*(a[1]-center[1]));
@@ -87,106 +71,6 @@
   function facadeBlock(box,edge,m,u,y,d,w,h,t){
     box(m,edge.a[0]+u*edge.dx+d*edge.nx,y,edge.a[1]+u*edge.dz+d*edge.nz,w,h,t,edge.angle);
   }
-  function fascia(group,edge,u,y,d,w,h,label,background,ink){
-    const canvas=document.createElement("canvas");canvas.width=896;canvas.height=176;
-    const ctx=canvas.getContext("2d");ctx.fillStyle=background;ctx.fillRect(0,0,896,176);
-    ctx.strokeStyle="rgba(255,255,255,.18)";ctx.strokeRect(12,11,872,154);
-    ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=ink;
-    ctx.font='600 109px "Microsoft YaHei", SimHei, sans-serif';ctx.fillText(label,448,94,845);
-    const tex=new T.CanvasTexture(canvas);tex.encoding=T.sRGBEncoding;tex.anisotropy=4;
-    const sign=mesh(group,label,new T.PlaneGeometry(w,h),mat(label,0xffffff,tex,{side:T.DoubleSide,roughness:.76}));
-    const angle=Math.atan2(edge.nx,edge.nz);
-    sign.rotation.y=angle;
-    sign.position.set(edge.a[0]+edge.dx*u+edge.nx*d,y,edge.a[1]+edge.dz*u+edge.nz*d);
-    sign.castShadow=false;
-  }
-
-  function storefront(group,maps){
-    const {box,rod,flush}=window.CampusGeometry.batch(group);
-    const wall=cladding("凝聚新天地暖褐色面砖",0xbd947b,.36,.135),cream=mat("商场浅米色层间线脚",0xdad0bc,null);
-    const deep=mat("店面窗洞和积影",0x514e49,null),plinth=mat("楼前灰色石材基座",0xa19b8b,maps.slabs);
-    const glass=[0x384e53,0x475b5c,0x556663,0x4d5653].map((color,i)=>mat("沿街橱窗玻璃 "+i,color,null,{roughness:.24,metalness:.42,envMapIntensity:.61}));
-    const grille=mat("楼外浅灰金属格栅",0x6b716f,null),streak=mat("暖灰窗框",0xa9a092,null);
-    const metalRoof=mat("拐角蓝灰色折坡屋面",0x6887a1,null,{roughness:.46,metalness:.31});
-    const cap=mat("屋面浅色沟口",0xbbc2c0,null);
-    const silver=mat("橱窗不锈钢门把手",0x989e95,null,{roughness:.37,metalness:.62});
-    const warmSign=mat("便利铺门楣底板",0x925140,null),mallMasonry=mat("门厅白灰色墙板",0xb7af9e,maps.slabs);
-    const shutters=mat("部分档口灰白卷帘",0x88918a,null,{metalness:.31,roughness:.62});
-    const signBacking=mat("沿街牌匾衬板",0xc5ab93,null);
-    solid(group,"凝聚新天地沿街转角裙楼",mall,0,7.18,wall);
-    solid(group,"沿街楼接向北侧停车场的连段",annex,0,7.99,wall);
-    solid(group,"店面裙楼基脚",mall,-.015,.35,plinth);
-    solid(group,"红砖连段屋檐",annex,7.87,8.12,cream);
-    solid(group,"转角楼蓝屋顶浅色檐口",mall,7.04,7.29,cap);
-    const roofCenter=[-27.78,18.76];
-    const outer=mall.map(([x,z])=>[lerp(roofCenter[0],x,1.014),lerp(roofCenter[1],z,1.014)]);
-    const ridges=outer.map(([x,z],i)=>[lerp(roofCenter[0],x,i%2===0?.45:.53),lerp(roofCenter[1],z,.41)]);
-    const vertices=[];
-    for(let i=0;i<outer.length;i++){
-      const j=(i+1)%outer.length,[x,z]=outer[i],[a,b]=outer[j],[u,v]=ridges[i],[k,l]=ridges[j];
-      vertices.push(x,7.26,z,a,7.26,b,u,8.43,v,a,7.26,b,k,8.43,l,u,8.43,v,
-        u,8.43,v,k,8.43,l,roofCenter[0],8.76,roofCenter[1]);
-      for(let j=0;j<=1;j++){
-        const q=j===0?[x,z]:[a,b],r=j===0?[u,v]:[k,l];
-        rod(grille,[q[0],7.30,q[1]],[r[0],8.45,r[1]],.035);
-      }
-      for(let j=1;j<Math.floor(Math.hypot(a-x,b-z)/.39);j++) {
-        const f=j*.39/Math.hypot(a-x,b-z);
-        rod(metalRoof,[lerp(x,a,f),7.285,lerp(z,b,f)],[lerp(u,k,f),8.454,lerp(v,l,f)],.012);
-      }
-    }
-    const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(vertices,3));g.computeVertexNormals();
-    metalRoof.side=T.DoubleSide;mesh(group,"凝聚新天地多折面蓝灰金属屋面",g,metalRoof);
-    const signs=[["肯德基 KFC","#a43432","#fff1e3"],
-      ["紫云西饼","#746450","#f9eddc"],["绝味鸭脖","#842f2a","#ffdeb0"]];
-    for(const [footprint,center,isAnnex] of [[mall,roofCenter,false],[annex,[-20,9],true]])for(let e=0;e<footprint.length;e++){
-      if(isAnnex && e===footprint.length-1)continue;
-      const edge=face(footprint[e],footprint[(e+1)%footprint.length],center),w=edge.w;
-      const bay=Math.ceil(w/1.93),step=w/bay;
-      for(const y of [2.48,4.09,5.64,7.01])facadeBlock(box,edge,cream,w/2,y,.098,w+.09,.083,.23);
-      if(e<4)facadeBlock(box,edge,plinth,w/2,2.18,.51,w+.19,.10,1.10);
-      for(let j=0;j<bay;j++){
-        const u=(j+.5)*step;
-        const closed=(j*3+e*7+(isAnnex?4:0))%13===5;
-        for(let f=0;f<4;f++){
-          const y=f===0?1.08:2.99+(f-1)*1.57;
-          const h=f===0?1.73:.96,pane=glass[(e+j*3+f)%glass.length];
-          facadeBlock(box,edge,deep,u,y,.024,step-.24,h+.12,.108);
-          facadeBlock(box,edge,pane,u,y-.027,.092,step-.37,h-.068,.042);
-          for(const a of [-.28,.12,.31])facadeBlock(box,edge,streak,u+step*a,y,.127,.040,h,.051);
-          facadeBlock(box,edge,cream,u,y-h*.49,.16,step-.19,.047,.34);
-          if(f===0){
-            facadeBlock(box,edge,plinth,u,.079,.26,step-.23,.098,.43);
-            if(closed){
-              facadeBlock(box,edge,shutters,u,y-.059,.145,step-.27,1.58,.065);
-              for(let k=0;k<17;k++)facadeBlock(box,edge,grille,u,.29+k*.091,.183,step-.32,.011,.027);
-            }
-            for(const d of [-.11,.11])facadeBlock(box,edge,silver,u+d,y-.18,.177,.025,.166,.065);
-            facadeBlock(box,edge,warmSign,u,1.94,.148,step-.22,.25,.112);
-          }else if((f*3+j*5+e)%7===1){
-            facadeBlock(box,edge,mallMasonry,u+step*.21,y-.48,.229,.29,.23,.30);
-            facadeBlock(box,edge,grille,u+step*.21,y-.48,.388,.22,.16,.017);
-          }
-        }
-        if(e<4)facadeBlock(box,edge,cream,j*step+.059,1.02,.37,.13,2.08,.28);
-      }
-      if(!isAnnex && e>0 && e<=signs.length){
-        const [label,bg,fg]=signs[e-1];
-        fascia(group,edge,w*.51,2.00,.25,Math.min(3.4,w-.55),.36,label,bg,fg);
-      }
-      if(isAnnex && e===0){
-        facadeBlock(box,edge,signBacking,w*.55,2.37,.16,5.62,.52,.19);
-        fascia(group,edge,w*.55,2.38,.272,5.55,.46,"凝聚新天地","#895b48","#f6e7d0");
-      }
-    }
-    // Rooftop service screens are visible on the two wings from the junction.
-    for(const [x,z] of [[-18.4,8.35],[-21.45,9.18],[-23.73,9.68],[-25.06,7.21],[-22.2,5.17]]){
-      box(mallMasonry,x,8.28,z,.91,.39,.74);
-      for(let i=0;i<5;i++)box(grille,x,8.14+i*.056,z+.383,.70,.011,.025);
-    }
-    flush();
-  }
-
   function exchangeCenter(group,maps){
     const {box,put,rod,flush}=window.CampusGeometry.batch(group);
     const wall=cladding("国际学术交流中心灰褐色外墙",0x937b6c,.43,.21);
@@ -196,26 +80,12 @@
     const glazing=[0x435054,0x4f5b5b,0x596366].map(tone=>mat("学术交流中心后退窗面",tone,null,
       {roughness:.34,metalness:.23,side:T.DoubleSide}));
     const roof=mat("学术交流中心深色屋面",0x4c4d48,maps.slabs);
-    const blue=mat("学术交流中心裙楼蓝灰挑檐",0x678fa5,null,{roughness:.52,metalness:.25,side:T.DoubleSide});
-    const seams=mat("蓝灰挑檐屋面咬缝",0x557b96,null);
     const {front,back,south,north}=exchange;
     const middle=(south+north)/2,length=north-south,width=front-back,center=(front+back)/2;
     const base=8.15,storey=1.386,floors=16,parapet=base+storey*floors,setback=.285;
     box(wall,center,base*.5-.11,middle,width,base+.22,length);
     box(wall,center-setback*.5,(base+parapet)*.5,middle,width-setback,parapet-base,length-setback*2);
     box(roof,center,parapet+.03,middle,width+.05,.13,length+.03);
-    const canopySouth=-16.90,canopyNorth=10.70,canopyWall=-14.95,canopyEdge=-11.88;
-    const canopy=new T.PlaneGeometry(1,1);
-    const canopyPosition=canopy.attributes.position;
-    canopyPosition.setXYZ(0,canopyWall,8.35,canopySouth);
-    canopyPosition.setXYZ(1,canopyEdge,7.85,canopySouth);
-    canopyPosition.setXYZ(2,canopyWall,8.35,canopyNorth);
-    canopyPosition.setXYZ(3,canopyEdge,7.85,canopyNorth);
-    canopy.computeVertexNormals();
-    mesh(group,"国际学术交流中心连续蓝色雨棚",canopy,blue);
-    box(seams,canopyEdge,7.82,(canopySouth+canopyNorth)/2,.11,.12,canopyNorth-canopySouth);
-    for(let z=canopySouth+.18;z<canopyNorth;z+=.56)
-      rod(seams,[canopyWall,8.36,z],[canopyEdge,7.86,z],.016);
     const pane=new T.PlaneGeometry(1,1);
     const edges=[
       {a:[front,south],b:[front,north],n:[1,0],bays:16,yaw:Math.PI/2},
@@ -438,12 +308,13 @@
 
   function build(parent,maps,{hoarding}){
     const group=new T.Group();group.name="北大门街角建筑与山坡";parent.add(group);
-    storefront(group,maps);
+    const updateFrontage=window.CampusNingju.build(group,maps);
     const tower=new T.Group();tower.name="三峡大学国际学术交流中心";group.add(tower);
     exchangeCenter(tower,maps);
     backBuildings(group);
     streetEdges(group,maps,hoarding);
     parkedCars(group);
+    return updateFrontage;
   }
 
   window.CampusNorthGateFrontages={build,blocks,hillHeight,northGrade};

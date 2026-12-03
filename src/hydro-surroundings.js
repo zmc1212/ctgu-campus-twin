@@ -2,7 +2,7 @@
   const T=window.THREE,{clamp,lerp,smoothstep}=T.MathUtils;
   const {makeCorridor,strip,mesh,batch}=window.CampusGeometry;
 
-  function create({local,plan,level}) {
+  function create({local,plan,level,frontRoad}) {
     const slab=(x,z)=>level(x,z)+.038;
     const lane=(x,z)=>level(x,z)-.022;
     const carriageway=(x,z)=>level(x,z)-.052;
@@ -20,6 +20,45 @@
     const southDrive=(x,z,_u,v)=>lerp(carriageway(x,z),slab(x,z),smoothstep(v,332.05,334.8));
     const northDrive=(x,z,_u,v)=>lerp(slab(x,z),carriageway(x,z),smoothstep(v,324.55,326.13));
     const apronTop=(x,z,u,v)=>footway(x,z,u,v)-.004;
+    // North to south, traced from the two Yunlin crossings and the centre of the cores.
+    // Each row spans the asphalt including the parking strips. The last two columns
+    // describe the pale island only where it separates the two arms of the driveway.
+    const entryEnd=[658.25,344.5],entryHalf=3.17,entryShoulder=1.57;
+    const forecourt=[
+      [entryEnd[1],entryEnd[0]-entryHalf-entryShoulder,entryEnd[0]+entryHalf+entryShoulder],
+      [345.5,651.08,665.10],[346.6,647.89,667.72],[347.70,646.46,668.87],
+      [349.10,645.87,669.40,654.05,661.63],[349.36,645.77,669.45,653.08,662.61],
+      [349.85,645.70,669.48,652.28,663.38],[350.45,645.67,669.49,651.60,663.89],
+      [351.22,645.64,669.49,651.26,664.13],[351.96,645.60,669.48,651.16,664.17],
+      [360.18,645.26,669.12,650.61,663.57],[frontRoad.north,645.20,669.08],
+    ];
+    const island=forecourt.filter(row=>row.length===5);
+    const islandStart=island[0][0],rearPaving=island.at(-1)[0];
+    // The low oblique view shows the steps rising toward the building. The aerial view
+    // resolves eight nosings and two planting beds between the three openings.
+    const stepCount=8,stepRun=.15,stepRise=.068,stepEnd=rearPaving+stepCount*stepRun;
+    const courtDrop=stepCount*stepRise;
+    const frontageTop=u=>slab(...local(u,frontRoad.north));
+    const courtPaving=(x,z,u,v)=>lerp(slab(x,z),frontageTop(u),smoothstep(v,rearPaving-2.4,rearPaving))-courtDrop;
+    const courtLevel=(x,z)=>courtPaving(x,z,...plan(x,z))-.038;
+    const courtLane=(x,z,u,v)=>lerp(slab(x,z),courtPaving(x,z,u,v)-.060,smoothstep(v,entryEnd[1],islandStart));
+    const stairTop=(u,i)=>frontageTop(u)-(stepCount-i)*stepRise;
+    const beds=[650.95,663.33],bedHalf=.61,bedNorth=rearPaving-.035,bedSouth=stepEnd+.055;
+    const bedRow=(bedNorth+bedSouth)/2;
+    function blocked(u,v) {
+      return v>bedNorth-.08 && v<bedSouth+.08 && beds.some(center=>Math.abs(u-center)<bedHalf+.08);
+    }
+    function betweenEdges(station,across,sections,edge,margin=0) {
+      if(station<sections[0][0] || station>sections.at(-1)[0])return false;
+      const i=Math.max(1,sections.findIndex(row=>row[0]>=station));
+      const a=sections[i-1],b=sections[i],f=(station-a[0])/(b[0]-a[0]);
+      return across>=lerp(a[edge],b[edge],f)+margin && across<=lerp(a[edge+1],b[edge+1],f)-margin;
+    }
+    function forecourtFloor(x,z,u,v,margin=0) {
+      if(!betweenEdges(v,u,forecourt,1,margin))return null;
+      if(v>=rearPaving)return stairTop(u,Math.min(stepCount,Math.floor((v-rearPaving)/stepRun)+1));
+      return betweenEdges(v,u,island,3)?courtPaving(x,z,u,v):courtLane(x,z,u,v);
+    }
     // Each section gives the north and south edges of the visible paving.
     const aprons=[
       ["云林路西斑马线北侧接带",[[638.1,319.9,322.62],[639.5,318.15,323.63],[642,317.8,324.21],
@@ -28,15 +67,9 @@
         [662.1,310.14,324.18],[685.15,310.14,324.04],[688.55,304.1,324.05],
         [704.25,304.3,323.69],[705.5,305.4,322.97],[706.02,306.1,321.11]]],
     ].map(([name,sections])=>({name,sections}));
-    const onApron=(u,v,margin=0)=>aprons.some(({sections})=>{
-      const min=sections[0][0],max=sections.at(-1)[0];
-      if(u<min+margin || u>max-margin)return false;
-      const station=clamp(u,min,max);
-      const i=Math.max(1,sections.findIndex(([east])=>station<=east));
-      const [west,north,south]=sections[i-1],[east,nextNorth,nextSouth]=sections[i];
-      const t=(station-west)/(east-west);
-      return v>lerp(north,nextNorth,t)+margin && v<lerp(south,nextSouth,t)-margin;
-    });
+    const onApron=(u,v,margin=0)=>aprons.some(({sections})=>
+      u>=sections[0][0]+margin && u<=sections.at(-1)[0]-margin &&
+      betweenEdges(clamp(u,sections[0][0],sections.at(-1)[0]),v,sections,1,margin));
     const trails=[
       ["云林路南侧西人行道",[[616,332.85],[636,332.85],[647.2,332.85],[652.2,332.85]],.97,footway],
       ["云林路南侧东人行道",[[658.3,332.85],[668.53,332.85],[691,332.85],[705.13,332.85]],.97,footway],
@@ -45,22 +78,26 @@
       ["水电楼西侧人行道",[[620.1,333],[620.2,348],[619.6,365.5],[618.2,383],[615.3,401]],1.04,slab],
     ].map(([name,points,half,top])=>({name,half,top,path:makeCorridor(points.map(p=>local(...p)),slab,.63)}));
     const entries=[
-      ["水电基石广场北侧车行口",[[656.15,331.91],[656.21,333.04],[656.48,336.07],[657.19,338.3],[658.51,346.21],[658.5,347.28]],
-        v=>lerp(5.65,3.17,smoothstep(v,332.15,338.8)),1.57,southDrive],
+      ["水电基石广场北侧车行口",[[656.15,331.91],[656.21,333.04],[656.48,336.07],[657.19,338.3],[entryEnd[0],343.60],entryEnd],
+        v=>lerp(5.65,entryHalf,smoothstep(v,332.15,338.8)),entryShoulder,southDrive],
       ["水科学楼西侧车行口",[[653.38,307.6],[653.24,316.8],[653.68,322.1],[653.91,324.92],[653.91,326.06]],
         v=>lerp(2.75,4.05,smoothstep(v,321.8,325.92)),.64,northDrive],
     ].map(([name,points,half,shoulder,top])=>({name,half,shoulder,top,path:makeCorridor(points.map(p=>local(...p)),slab,.48)}));
+    const frontRow=(frontRoad.north+frontRoad.south)/2;
     const drives=[
       ["水电楼西侧院路",[[616.5,329],[616.3,349],[615.7,369],[614.5,387],[611.4,409],[609.9,429]],1.88],
-      ["水电楼前车道西段",[[616.0,364.4],[627,363.9],[639,363.28],[648.8,363.1]],1.775],
+      ["水电楼前车道西段",[[616.0,364.4],[627,363.9],[639,363.28],[645.7,frontRow],[frontRoad.west,frontRow]],
+        (frontRoad.south-frontRoad.north)/2,true],
       ["水电楼后侧院路",[[614.55,387],[637,388],[661,388],[685,388.2],[707,386.6]],1.7],
-    ].map(([name,points,half])=>({name,half,top:lane,path:makeCorridor(points.map(p=>local(...p)),lane,.88)}));
-    const walkable=[...trails,...entries];
-    const surfaces=[...walkable,...drives];
+    ].map(([name,points,half,frontage])=>({name,half,frontage,top:lane,path:makeCorridor(points.map(p=>local(...p)),lane,.88)}));
+    const walkable=[...trails,...entries,...drives.filter(d=>d.frontage)];
+    const surfaces=[...trails,...entries,...drives];
     const widthAt=(surface,v)=>typeof surface.half==="function"?surface.half(v):surface.half;
 
     function floor(x,z,u,v,margin=0) {
       if(u<615 || u>711 || v<303 || v>402)return null;
+      const court=forecourtFloor(x,z,u,v,margin);
+      if(court!==null)return court;
       let height=atCrossing(u,v)?carriageway(x,z):null;
       if(onApron(u,v,margin))height=apronTop(x,z,u,v);
       for(const trail of walkable) {
@@ -74,6 +111,7 @@
     function ground(x,z,u,v,land) {
       if(u<600 || u>717 || v<300 || v>432)return land;
       let y=onApron(u,v,-.44)?Math.min(land,apronTop(x,z,u,v)-.096):land;
+      if(betweenEdges(v,u,forecourt,1,-1.12))y=Math.min(y,courtLane(x,z,u,v)-.12);
       for(const path of surfaces) {
         const p=path.path.nearest(x,z);
         if(!p)continue;
@@ -105,34 +143,147 @@
       const matte=(name,color,parameters={})=>new T.MeshStandardMaterial({name,color,roughness:.87,...parameters});
       const curb=matte("广场灰石路缘",0xa6a49b,{side:T.DoubleSide});
       const white=matte("云林路人行道标线",0xdad9c9,{side:T.DoubleSide});
+      const courtAsphalt=matte("基石广场院内细粒沥青",0x969697,{map:asphalt.map,roughness:.96,envMapIntensity:.18,side:T.DoubleSide});
       const alongSurface=top=>(_row,_offset,_side,x,z)=>top(x,z,...plan(x,z));
       const paving=stone.clone();
       paving.name="水科学楼前浅灰铺砖";
       paving.color.set(0xc8c7bf);
-      for(const {name,sections} of aprons) {
+      const courtStone=paving.clone();courtStone.name="水电基石广场浅灰铺地";courtStone.color.set(0xe4e7eb);
+      function surface(name,sections,top,mat,alongV=false) {
         const columns=[];
-        const depth=Math.ceil(Math.max(...sections.map(([,north,south])=>south-north))/.75);
+        const depth=Math.ceil(Math.max(...sections.map(([,low,high])=>high-low))/.75);
         for(let i=1;i<sections.length;i++) {
-          const [west,north,south]=sections[i-1],[east,nextNorth,nextSouth]=sections[i];
-          const count=Math.ceil((east-west)/.7);
+          const [start,low,high]=sections[i-1],[end,nextLow,nextHigh]=sections[i];
+          const count=Math.ceil((end-start)/.7);
           for(let j=i===1?0:1;j<=count;j++) {
-            const f=j/count,u=lerp(west,east,f),a=lerp(north,nextNorth,f),b=lerp(south,nextSouth,f);
+            const f=j/count,u=lerp(start,end,f),a=lerp(low,nextLow,f),b=lerp(high,nextHigh,f);
             columns.push(Array.from({length:depth+1},(_,k)=>{
-              const v=lerp(a,b,k/depth),[x,z]=local(u,v);
-              return [x,apronTop(x,z,u,v),z];
+              const v=lerp(a,b,k/depth);
+              const px=alongV?v:u,py=alongV?u:v,[x,z]=local(px,py);
+              return [x,top(x,z,px,py),z];
             }));
           }
         }
         const positions=[],uv=[];
         for(let i=1;i<columns.length;i++) {
-          const a=columns[i-1],b=columns[i];
+          const a=columns[alongV?i:i-1],b=columns[alongV?i-1:i];
           for(let j=1;j<=depth;j++)for(const [x,y,z] of [a[j-1],a[j],b[j-1],a[j],b[j],b[j-1]]) {
             positions.push(x,y,z);
             uv.push(x/2.55,z/2.55);
           }
         }
-        mesh(frontage,name,positions,uv,paving);
+        mesh(frontage,name,positions,uv,mat);
       }
+      for(const {name,sections} of aprons)surface(name,sections,apronTop,paving);
+      surface("水电基石广场车道分流处",forecourt.filter(row=>row[0]<=islandStart),courtLane,courtAsphalt,true);
+      surface("水电基石广场西侧车道及停车带",island.map(([v,w,,left])=>[v,w,left]),courtLane,courtAsphalt,true);
+      surface("水电基石广场东侧车道及停车带",island.map(([v,,e,,right])=>[v,right,e]),courtLane,courtAsphalt,true);
+      surface("水电基石广场圆角石铺地",island.map(([v,,,w,e])=>[v,w,e]),courtPaving,courtStone,true);
+      const [,lowWest,lowEast]=forecourt.at(-2),[roadRow,highWest,highEast]=forecourt.at(-1);
+      const edgeAt=(v,low,high)=>lerp(low,high,(v-rearPaving)/(roadRow-rearPaving));
+      const spans=v=>[[edgeAt(v,lowWest,highWest),beds[0]-bedHalf],
+        [beds[0]+bedHalf,beds[1]-bedHalf],[beds[1]+bedHalf,edgeAt(v,lowEast,highEast)]];
+      surface("水电楼前横阶上平台",[[stepEnd,edgeAt(stepEnd,lowWest,highWest),edgeAt(stepEnd,lowEast,highEast)],
+        [roadRow,highWest,highEast]],(_x,_z,u)=>frontageTop(u),courtStone,true);
+
+      const tread=[],treadUV=[],faces=[],faceUV=[];
+      const riserStone=matte("水电楼前横阶立石",0x999b98,{map:stone.map,side:T.DoubleSide});
+      const treadStone=matte("水电楼前横阶踏石",0xc7c9c5,{map:stone.map,side:T.DoubleSide});
+      const treadPoint=(v,u,i)=>{
+        const [x,z]=local(u,v);
+        return [x,stairTop(u,i),z];
+      };
+      function quad(positions,uv,a,b,c,d,vertical=false) {
+        for(const [x,y,z] of [a,b,c,b,d,c]) {
+          positions.push(x,y,z);uv.push(x/2.55,(vertical?y:z)/2.55);
+        }
+      }
+      for(let i=0;i<stepCount;i++) {
+        const v=rearPaving+i*stepRun,next=v+stepRun;
+        const near=spans(v),far=spans(next);
+        for(let span=0;span<near.length;span++) {
+          const [a,b]=near[span],[c,d]=far[span];
+          const subdivisions=Math.ceil((b-a)/.72);
+          for(let j=0;j<subdivisions;j++) {
+            const start=j/subdivisions,end=(j+1)/subdivisions;
+            const l=lerp(a,b,start),r=lerp(a,b,end);
+            const left=treadPoint(v,l,i+1),right=treadPoint(v,r,i+1);
+            quad(tread,treadUV,left,treadPoint(next,lerp(c,d,start),i+1),right,treadPoint(next,lerp(c,d,end),i+1));
+            quad(faces,faceUV,treadPoint(v,l,i),left,treadPoint(v,r,i),right,true);
+          }
+        }
+      }
+      mesh(frontage,"水电楼前横阶踏面",tread,treadUV,treadStone);
+      mesh(frontage,"水电楼前横阶立面",faces,faceUV,riserStone);
+
+      const walls=[],wallUV=[];
+      for(const [side,low,high] of [[-1,lowWest,highWest],[1,lowEast,highEast]]) {
+        const shoulder=edgeAt(stepEnd,low,high);
+        const rows=[[rearPaving-.22,low,stairTop(low,0)+.13],[stepEnd,shoulder,frontageTop(shoulder)+.13],
+          [roadRow,high,frontageTop(high)+.13]];
+        const edges=rows.map(([v,u,top])=>{
+          const [x,z]=local(u,v),[outerX,outerZ]=local(u+side*.18,v);
+          const bottom=stairTop(u,0)-.055;
+          return {inside:[x,bottom,z],insideTop:[x,top,z],outside:[outerX,bottom,outerZ],outsideTop:[outerX,top,outerZ]};
+        });
+        for(let i=1;i<edges.length;i++) {
+          const a=edges[i-1],b=edges[i];
+          quad(walls,wallUV,a.inside,a.insideTop,b.inside,b.insideTop,true);
+          quad(walls,wallUV,b.outside,b.outsideTop,a.outside,a.outsideTop,true);
+          quad(walls,wallUV,a.insideTop,a.outsideTop,b.insideTop,b.outsideTop);
+        }
+        for(const end of [edges[0],edges.at(-1)])
+          quad(walls,wallUV,end.inside,end.insideTop,end.outside,end.outsideTop,true);
+      }
+      mesh(frontage,"水电楼前横阶两侧矮墙",walls,wallUV,courtStone);
+
+      const soil=matte("水电楼前花池种植面",0x616344);
+      const planterDepth=bedSouth-bedNorth,lip=.062;
+      for(const u of beds) {
+        const top=frontageTop(u)+.11,bottom=stairTop(u,0)-.038;
+        box(curb,u,(top+bottom-lip)/2,bedRow,bedHalf*2,top-bottom-lip,planterDepth);
+        box(soil,u,top-lip+.006,bedRow,bedHalf*2-lip*2,.012,planterDepth-lip*2);
+        for(const sign of [-1,1]) {
+          box(courtStone,u+sign*(bedHalf-lip/2),top-lip/2,bedRow,lip,lip,planterDepth);
+          box(courtStone,u,top-lip/2,bedRow+sign*(planterDepth-lip)/2,bedHalf*2-2*lip,lip,lip);
+        }
+      }
+      // Visible aisle edges and exposed dividers in the aerial view. The cars hide other paint.
+      const markings=[],markUV=[];
+      function parkingLine(a,b) {
+        const dx=b[0]-a[0],dz=b[1]-a[1],half=.034/Math.hypot(dx,dz);
+        const steps=Math.ceil(Math.hypot(dx,dz)/.65);
+        for(let i=0;i<steps;i++)for(const [end,side] of [[0,-1],[0,1],[1,-1],[1,-1],[0,1],[1,1]]) {
+          const t=(i+end)/steps,[x,z]=local(a[0]+t*dx+side*dz*half,a[1]+t*dz-side*dx*half);
+          markings.push(x,courtLane(x,z,...plan(x,z))+.007,z);markUV.push(0,0);
+        }
+      }
+      for(const [north,south,outer,dividers] of [
+        [[648.49,350.56],[648.14,360.12],-2.60,[354.09,357.94]],
+        [[667.00,350.69],[666.75,360.12],2.30,[357.50,358.82]],
+      ]) {
+        parkingLine(north,south);
+        for(const v of [north[1],...dividers,south[1]]) {
+          const u=lerp(north[0],south[0],(v-north[1])/(south[1]-north[1]));
+          parkingLine([u,v],[u+outer,v]);
+        }
+      }
+      mesh(frontage,"基石广场停车带可辨白线",markings,markUV,white);
+      const rim=[],rimUV=[];
+      function riser(a,b,upper=courtPaving,lower=courtLane) {
+        for(const [point,top] of [[a,false],[a,true],[b,false],[b,false],[a,true],[b,true]]) {
+          const [x,z]=local(...point);
+          rim.push(x,(top?upper:lower)(x,z,...point),z);rimUV.push(x/2.55,z/2.55);
+        }
+      }
+      // The raised stone meets the asphalt at its north end and along both sides.
+      riser([island[0][3],islandStart],[island[0][4],islandStart]);
+      for(let i=1;i<island.length;i++)for(const side of [3,4])
+        riser([island[i-1][side],island[i-1][0]],[island[i][side],island[i][0]]);
+      const [back,w,e,left,right]=island.at(-1);
+      riser([w,back],[left,back]);riser([right,back],[e,back]);
+      riser([highEast,roadRow],[highWest,roadRow],slab,lane);
+      mesh(frontage,"水电基石广场铺地收边",rim,rimUV,curb);
       for(const trail of trails) {
         const {path,half,top}=trail;
         const height=alongSurface(top);
@@ -145,12 +296,14 @@
       for(const {name,path,half,shoulder,top} of entries) {
         const height=alongSurface(top);
         const width=p=>half(plan(p.x,p.z)[1]);
-        strip(frontage,name,path.samples,p=>-width(p),width,height,asphalt);
+        const south=top===southDrive;
+        strip(frontage,name,path.samples,p=>-width(p),width,height,south?courtAsphalt:asphalt);
         for(const sign of [-1,1])strip(frontage,"车行口两侧接边",path.samples,
-          p=>sign*width(p),p=>sign*(width(p)+shoulder),height,stone);
+          p=>sign*width(p),p=>sign*(width(p)+shoulder),height,south?courtAsphalt:stone);
       }
-      for(const {name,path,half} of drives)
-        strip(frontage,name,path.samples,()=>-half,()=>half,(_row,_offset,_side,x,z)=>lane(x,z),road);
+      for(const drive of drives)
+        strip(frontage,drive.name,drive.path.samples,()=>-drive.half,()=>drive.half,
+          (_row,_offset,_side,x,z)=>lane(x,z),drive.frontage?asphalt:road);
       const paint=(x,z)=>carriageway(x,z)+.008;
       for(const {name,u,half,first,last} of crossings) {
         const positions=[],uv=[];
@@ -216,7 +369,17 @@
       drawing.flush();
     }
 
-    return {floor,ground,trees,build};
+    function plant(tussock) {
+      for(const u of beds) {
+        const y=frontageTop(u)+.057;
+        for(const [du,dv,size] of [[-.22,-.33,.28],[.17,-.28,.34],[-.15,.04,.30],[.20,.13,.38],[-.11,.36,.31]]) {
+          const [x,z]=local(u+du,bedRow+dv);
+          tussock(x,y,z,size,35);
+        }
+      }
+    }
+
+    return {floor,ground,blocked,trees,build,plant,courtLevel,frontageTop};
   }
 
   window.CampusHydroSurroundings={create};
