@@ -224,18 +224,39 @@
     return true;
   }
 
-  async function preparePrograms(renderer, scene, camera, current, warmReflections = false) {
-    const objects = [];
-    scene.traverseVisible(object => { if (renderable(object)) objects.push(object); });
+  async function prepareObjects(renderer, scene, camera, current, objects, reflect) {
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-    const reflect=!camera.userData.softwareWalk && objects.some(object=>
-      warmReflections?object.userData.walkReflection:object.userData.walkReflection?.(camera));
     for (const linearOutput of reflect ? [false,true] : [false]) {
       if (!current()) return;
       const warmup = renderer.prelinkPrograms?.(scene,camera,linearOutput);
       if (!warmup) return;
       const job = prelinkObjects(warmup,objects);
       while (current() && !job.next(true).done) await frame();
+    }
+  }
+
+  function preparePrograms(renderer, scene, camera, current, warmReflections = false, additional = []) {
+    const objects = [...additional];
+    scene.traverseVisible(object => { if (renderable(object)) objects.push(object); });
+    const reflect=!camera.userData.softwareWalk && objects.some(object=>
+      warmReflections?object.userData.walkReflection:object.userData.walkReflection?.(camera));
+    return prepareObjects(renderer,scene,camera,current,objects,reflect);
+  }
+
+  async function prepareActor(renderer, scene, camera, actor, current) {
+    const objects = [], textures = new Set();
+    actor.traverseVisible(object => {
+      if (!renderable(object)) return;
+      objects.push(object);
+      for (const material of [].concat(object.material)) {
+        for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+      }
+    });
+    await prepareObjects(renderer,scene,camera,current,objects,!camera.userData.softwareWalk);
+    for (const texture of textures) {
+      if (!current()) return;
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      if (current()) renderer.initTexture(texture);
     }
   }
 
@@ -292,5 +313,5 @@
     }
   }
 
-  window.CampusWalkScenery = { makeRandom, texture, beam, finishBeams, plantFeatherPalms, addSky, plantAvenue, textureSet, preparePrograms, attachInBatches };
+  window.CampusWalkScenery = { makeRandom, texture, beam, finishBeams, plantFeatherPalms, addSky, plantAvenue, textureSet, preparePrograms, prepareActor, attachInBatches };
 })();

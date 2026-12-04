@@ -7,11 +7,16 @@ window.bakeCampusGateVisibility = function* (group) {
   const occupied=new Uint8Array(plane*ny), low=new Float32Array(plane), high=new Float32Array(plane);
   const p=new T.Vector3();
   group.updateMatrixWorld(true);
+  const solids=[];
   group.traverse(object=>{
     // The planting and light-fixture instances cast sun shadows. Their unit
     // meshes are not solids at the origin of the gate's architectural atlas.
     if(!object.isMesh || object.isInstancedMesh || object.parent.userData.gatePlanting || object.name==="草台短叶" || object.parent.name==="北门校名石" &&
       object.name!=="校名石石肩与侧面") return;
+    solids.push(object);
+  });
+  let until=performance.now()+4;
+  for(const object of solids) {
     low.fill(Infinity);high.fill(-Infinity);
     const pos=object.geometry.attributes.position, ix=object.geometry.index;
     const xyz=new Float32Array(3*pos.count);
@@ -21,6 +26,10 @@ window.bakeCampusGateVisibility = function* (group) {
     }
     const count=ix?ix.count:pos.count;
     for(let i=0;i<count;i+=3) {
+      if(i%768===0 && performance.now()>=until) {
+        yield;
+        until=performance.now()+4;
+      }
       const a=(ix?ix.getX(i):i)*3, b=(ix?ix.getX(i+1):i+1)*3, c=(ix?ix.getX(i+2):i+2)*3;
       const ax=xyz[a],az=xyz[a+2],bx=xyz[b],bz=xyz[b+2],cx=xyz[c],cz=xyz[c+2];
       const det=(bx-ax)*(cz-az)-(bz-az)*(cx-ax);
@@ -38,7 +47,7 @@ window.bakeCampusGateVisibility = function* (group) {
     }
     for(let cell=0;cell<plane;cell++)
       for(let y=Math.max(0,Math.ceil(low[cell]));y<=Math.min(ny-1,high[cell]);y++) occupied[y*plane+cell]=1;
-  });
+  }
   const strides=[];
   for(let i=0;i<18;i++){
     const h=(i+.5)/18, lateral=Math.sqrt(1-h*h), a=i*2.399963;
@@ -50,6 +59,10 @@ window.bakeCampusGateVisibility = function* (group) {
   const pixels=new Uint8Array(plane*ny*4);
   for(let y=0;y<ny;y++) {
     for(let z=0;z<nz;z++) for(let x=0;x<nx;x++) {
+      if(x===0 && performance.now()>=until) {
+        yield;
+        until=performance.now()+4;
+      }
       let shadow=0;
       if(occupied[y*plane+z*nx+x]) shadow=.85;
       else {
@@ -64,7 +77,6 @@ window.bakeCampusGateVisibility = function* (group) {
       const k=4*((Math.floor(y/8)*nz+z)*nx*8+(y%8)*nx+x);
       pixels[k]=pixels[k+1]=pixels[k+2]=Math.round(255*(1-shadow));pixels[k+3]=255;
     }
-    if(y+1<ny)yield;
   }
   const atlas=new T.DataTexture(pixels,nx*8,nz*4,T.RGBAFormat);
   atlas.magFilter=atlas.minFilter=T.LinearFilter;atlas.needsUpdate=true;

@@ -116,7 +116,7 @@
   const sampleMaps = () => samples.maps;
 
   let refinement;
-  function refineLighting() {
+  function refineLighting(canRefine) {
     const layers=window.bakeCampusGateVisibility(template);
     return new Promise(resolve=>{
       function schedule() {
@@ -124,9 +124,11 @@
         else requestAnimationFrame(()=>setTimeout(advance,0));
       }
       function advance(deadline) {
-        const end=performance.now()+Math.min(deadline?.timeRemaining()??6,6);
-        let layer;
-        do { layer=layers.next(); } while(!layer.done && performance.now()<end);
+        if (!canRefine() || (deadline && !deadline.didTimeout && deadline.timeRemaining()<4)) {
+          schedule();
+          return;
+        }
+        const layer=layers.next();
         if(layer.done) {
           ambientAtlas.value.dispose();
           ambientAtlas.value=layer.value;
@@ -137,11 +139,11 @@
     });
   }
 
-  function refineMaterials() {
+  function refineMaterials(canRefine=()=>true) {
     return refinement ??= Promise.all([
       window.loadCampusAsset("data/north-gate-reference.js?v=fb348a68")
         .then(() => samples.load(window.CampusGateSamples)),
-      refineLighting(),
+      refineLighting(canRefine),
     ]);
   }
 

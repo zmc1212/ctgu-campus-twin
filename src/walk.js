@@ -2,6 +2,8 @@
   const T = window.THREE;
   const northGate = window.CampusNorthGate;
   const gateStreet=window.CampusNorthGateStreet;
+  const {profiles}=window.CampusWalkMobility;
+  const carFootprint = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
   const portrait={x:540,focal:2282,eye:.655,z:17.13};
   const stepPhoto={x:640,focal:1318.3,eye:.860,z:5.838,roll:.0044};
   const walkGateSpan=.99;
@@ -157,6 +159,9 @@
     const drawingSize=new T.Vector2();
     const canvas = renderer.domElement;
     const viewport = document.getElementById("viewport");
+    const mobility = window.CampusWalkMobility.create(camera, viewport);
+    const sound = window.CampusWalkAudio.create(document.getElementById("walk-sound"));
+    const cheats = window.CampusWalkCheats.create(summonVehicle,sound.key);
     const loadingPanel = document.getElementById("walk-loading");
     const loadingMessage = document.getElementById("walk-loading-message");
     const loadingProgress = document.getElementById("walk-progress");
@@ -182,8 +187,11 @@
     const keyDown = new Set();
     const held = new Map();
     const vector = new T.Vector3();
+    const dropFocus = new T.Vector3();
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const boundary = window.CampusWalkBoundary.create(camera, reducedMotion);
     const motion = new T.Vector2();
+    const wish = new T.Vector2();
     const eye = 1.66 / 1.86;
     let active = false;
     let previousTime;
@@ -192,12 +200,16 @@
     let pitch = 0;
     let roll = 0;
     let stride = 0;
+    let actorTravel = 0;
+    let watchDrop = false;
+    let mounting = false;
+    const rideTrail = [];
     let drag = null;
     let focusStop = "square", placePending = false;
     let gateVisit, atGate=false, photoPose, photoEyeLift=0, gateSpan=walkGateSpan, onCreekBridge=false;
     let photoDeparture;
     let creekSpring=false,plazaBackdropReady=false,plazaProgramsReady=false;
-    let firstFrameAt=Infinity,mapLoad;
+    let interactiveSince=Infinity,mapLoad;
     const lastPreload=new T.Vector2();
     const qualityKey="ctgu-walk-quality";
     try { quality.value=localStorage.getItem(qualityKey)==="detail"?"detail":"smooth"; } catch {}
@@ -233,10 +245,39 @@
       }
     }
 
-    function eyeHeight(x, z) {
-      if (atGate) return northGate.walkHeight(x,z)+eye+photoEyeLift;
+    function floorHeight(x, z) {
+      if (atGate) return northGate.walkHeight(x,z);
       const stairs = grounds.library?.walkHeight(z,-x,libraryFloor)??0;
-      return (stairs > 0 ? stairs : landscape.walkHeight(x,z,onCreekBridge)) + eye;
+      return stairs > 0 ? stairs : landscape.walkHeight(x,z,onCreekBridge);
+    }
+
+    function openForActor(x,z) {
+      if (atGate) return gateVisit.canWalk(x,z);
+      const library = grounds.library;
+      if (library?.hasInteriorFloor(z,-x,libraryFloor)) return library.canWalk(z,-x,libraryFloor);
+      return landscape.canWalk(x,z,onCreekBridge) && (!library || library.canWalk(z,-x,libraryFloor));
+    }
+
+    function currentScene() {
+      return atGate ? gateVisit.scene : scene;
+    }
+
+    function waitsForEntranceGround(x,z) {
+      return atGate && !gateVisit.approachReady && z < -18 &&
+        window.CampusNorthApproachGround.entryWalk.surface(x,z) === null;
+    }
+
+    function hitBoundary(x,z,a,b,riding) {
+      if (waitsForEntranceGround(a,b)) return;
+      if (boundary.hit(currentScene(),x,z,a,b,openForActor,floorHeight,riding)) {
+        const vehicle = mobility.mounted;
+        sound.contact(true,vehicle?.kind,Math.abs(vehicle?.speed??0));
+        dirty = true;
+      }
+    }
+
+    function eyeHeight(x, z) {
+      return floorHeight(x,z) + eye + (atGate ? photoEyeLift : 0);
     }
 
     function orient() {
@@ -410,10 +451,6 @@
 
     function exploreGate() {
       viewport.toggleAttribute("data-on-foot",true);
-      const {x,z}=camera.position;
-      // Circling the inscription brings the inner avenue into view before the visitor faces down it.
-      if(!gateVisit.approachReady && !mapLoad && !alongShopfront(x,z) && Math.abs(x)<17 && z<21 && z>gateLoadingLine)
-        loadNorthApproach(false);
     }
 
     function loadPlazaBackdrop(x,z,blocking) {
@@ -436,7 +473,9 @@
 
     function beginView() {
       cancelPending();
-      firstFrameAt=Infinity;
+      boundary.hide();
+      watchDrop = false;
+      interactiveSince=Infinity;
       lastPreload.set(camera.position.x,camera.position.z);
     }
 
@@ -464,7 +503,10 @@
       }
       if(!gateVisit.approachReady && !alongShopfront(x,z) && Math.abs(x)<22 && dz<0 && z+dz*26/length<gateLoadingLine)
         loadNorthApproach(false);
-      else if(needsPlazaBackdrop(x+dx*9/length,z+dz*9/length))loadPlazaBackdrop(-67,0,false);
+      else {
+        const lead = mobility.mounted ? 16 : 9;
+        if(needsPlazaBackdrop(x+dx*lead/length,z+dz*lead/length))loadPlazaBackdrop(-67,0,false);
+      }
     }
 
     function plazaSeason(spring) {
@@ -509,6 +551,8 @@
     function jump(id) {
       const stop = getStop(id);
       if (!stop) return;
+      sound.reset();
+      mobility.park(atGate, camera.position);
       const wasAtGate=atGate;
       onCreekBridge=false;
       libraryFloor=stop.floor??"ground";
@@ -532,6 +576,8 @@
       vector.set(...stop.look).sub(camera.position).normalize();
       yaw = Math.atan2(vector.x, -vector.z);
       pitch = Math.asin(vector.y);
+      mobility.face(yaw, true);
+      actorTravel = 0;
       motion.set(0, 0);
       stride = 0;
       orient();
@@ -540,14 +586,15 @@
       dirty = true;
     }
 
-    function move(forward, across, distance, beltSpeed=0) {
+    function move(forward, across, distance, beltSpeed=0, heading=yaw) {
       const x = camera.position.x;
       const z = camera.position.z;
-      const dx = (Math.sin(yaw) * forward + Math.cos(yaw) * across) * distance;
+      const sin = Math.sin(heading), cos = Math.cos(heading);
+      const dx = (sin * forward + cos * across) * distance;
       // Library-local X becomes campus Z after rotating the building.
-      const dz = (-Math.cos(yaw) * forward + Math.sin(yaw) * across + beltSpeed) * distance;
+      const dz = (-cos * forward + sin * across + beltSpeed) * distance;
       // Keep a stretch of the rendered entrance road in view while the next section loads.
-      if(atGate && !gateVisit.approachReady && z+dz< -18 && window.CampusNorthApproachGround.entryWalk.surface(x+dx,z+dz)===null) {
+      if(waitsForEntranceGround(x+dx,z+dz)) {
         loadNorthApproach(true);
         return false;
       }
@@ -573,8 +620,16 @@
       const squarePosition=(a,b)=>atGate && connection?connection.squarePos(a,b):[a,b];
       const [,oldV]=squarePosition(x,z);
       let nextX=x,nextZ=z,u=x,v=z,enterPlaza=false,leavePlaza=false;
-      function tryStep(a,b) {
-        if(!valid(a,b))return false;
+      const vehicle = mobility.mounted;
+      let contact;
+      const rememberContact=(a,b)=>{contact=[a,b];};
+      function tryStep(a,b,onBoundary) {
+        if(!valid(a,b)) {
+          onBoundary?.(a,b);
+          return false;
+        }
+        if(mobility.conflicts(atGate,camera.position,a,b,floorHeight))return false;
+        if(vehicle && !vehicleFootprint(vehicle,x,z,a,b,heading,0,onBoundary))return false;
         const [squareX,squareZ]=squarePosition(a,b);
         const eastBank=squareX> -83 && squareX< -60;
         const toPlaza=atGate && connection && (
@@ -586,8 +641,11 @@
         nextX=a; nextZ=b; u=squareX; v=squareZ; enterPlaza=toPlaza; leavePlaza=toNorth;
         return true;
       }
-      if(!tryStep(x+dx,z+dz) && !tryStep(x+dx,z))tryStep(x,z+dz);
-      if(nextX===x && nextZ===z) return false;
+      if(!tryStep(x+dx,z+dz,forward || across ? rememberContact : undefined) && !vehicle && !tryStep(x+dx,z))tryStep(x,z+dz);
+      if(nextX===x && nextZ===z) {
+        if (contact) hitBoundary(x,z,...contact,Boolean(vehicle));
+        return false;
+      }
       if(enterPlaza && (!plazaBackdropReady || !plazaProgramsReady || !grounds?.readyAt(u,v))) {
         loadPlazaBackdrop(u,v,true);
         return false;
@@ -601,15 +659,23 @@
         streamCampus(true);
         return false;
       }
+      if (contact && !enterPlaza && !leavePlaza) hitBoundary(x,z,...contact,Boolean(vehicle));
       const p=camera.position;
       p.set(nextX,p.y,nextZ);
+      if (forward || across) {
+        actorTravel += Math.hypot(p.x-x,p.z-z) * (vehicle && forward < 0 ? -1 : 1);
+        if (!vehicle) mobility.face(Math.atan2(p.x-x,z-p.z));
+      }
       if(!atGate) {
         libraryFloor=nextLibraryFloor;onCreekBridge=nextLayer(p.x,p.z);aimBankShadows(p.x,p.z);
       }
       if(enterPlaza || leavePlaza) {
         const destination=enterPlaza?[u,v]:connection.fromSquare(u,v);
         p.set(destination[0],p.y+(enterPlaza?-connection.level:connection.level),destination[1]);
-        yaw+=enterPlaza?-connection.bearing:connection.bearing;
+        const rotation = enterPlaza ? -connection.bearing : connection.bearing;
+        yaw += rotation;
+        if (vehicle) vehicle.heading += rotation;
+        mobility.face(yaw,true);
         if(leavePlaza && !plazaBackdropReady)attachPlazaBackdrop();
         else plazaSeason(true);
         atGate=leavePlaza;photoPose=null;photoEyeLift=0;gateSpan=walkGateSpan;libraryFloor="ground";
@@ -658,12 +724,310 @@
       return camera.position.x !== x || camera.position.z !== z;
     }
 
+    function vehicleFootprint(vehicle,x,z,a,b,heading,padding=0,onBoundary) {
+      const sin = Math.sin(heading), cos = Math.cos(heading);
+      const length = vehicle.profile.halfLength+padding, width = vehicle.profile.halfWidth+padding;
+      function open(dx,dz) {
+        if (openForActor(a+dx,b+dz)) return true;
+        onBoundary?.(a+dx,b+dz);
+        return false;
+      }
+      if (vehicle.kind==="sedan") {
+        const level = floorHeight(a,b);
+        for (const [side,end] of carFootprint) {
+          const dx = side*width*cos+end*length*sin, dz = side*width*sin-end*length*cos;
+          if (!open(dx,dz)) return false;
+          const ground = floorHeight(a+dx,b+dz);
+          if (Math.abs(ground-level)>.25 || Math.abs(ground-floorHeight(x+dx,z+dz))>.132) return false;
+        }
+        return true;
+      }
+      for (const offset of [-length,length]) {
+        const dx = sin * offset, dz = -cos * offset;
+        if (!open(dx,dz) || Math.abs(floorHeight(a+dx,b+dz)-floorHeight(x+dx,z+dz)) > .13) return false;
+      }
+      return open(width*cos,width*sin) && open(-width*cos,-width*sin);
+    }
+
+    function clearRidePose(vehicle,x,z,heading) {
+      return openForActor(x,z) && vehicleFootprint(vehicle,x,z,x,z,heading,.085) &&
+        !mobility.conflicts(atGate,null,x,z,floorHeight,vehicle,heading);
+    }
+
+    function rememberRidePose(vehicle) {
+      const {x,z} = camera.position, last = rideTrail.at(-1);
+      if (last?.north === atGate && Math.hypot(x-last.x,z-last.z) < .43) return;
+      if (!clearRidePose(vehicle,x,z,vehicle.heading)) return;
+      rideTrail.push({x,z,heading:vehicle.heading,north:atGate});
+      if (rideTrail.length > 12) rideTrail.shift();
+    }
+
+    function clearStepTo(x,z) {
+      const p = camera.position;
+      const steps = Math.max(1,Math.ceil(Math.hypot(x-p.x,z-p.z)/.14));
+      let floor = floorHeight(p.x,p.z);
+      for (let i=1;i<=steps;i++) {
+        const a = T.MathUtils.lerp(p.x,x,i/steps), b = T.MathUtils.lerp(p.z,z,i/steps);
+        const next = floorHeight(a,b);
+        if (!openForActor(a,b) || Math.abs(next-floor) > .18) return false;
+        floor = next;
+      }
+      return true;
+    }
+
+    function resetRideInput() {
+      actorTravel = 0;
+      sound.reset();
+      boundary.hide();
+      clearInput();
+      orient();
+      dirty = true;
+    }
+
+    function dismount(vehicle) {
+      const p = camera.position;
+      mobility.park(atGate,p);
+      rideTrail.length = 0;
+      let exit;
+      const car = vehicle.kind==="sedan";
+      for (const side of car ? [6,2,5,3,7,1,4,0] : [2,6,3,5,4,1,7,0]) {
+        const angle = vehicle.heading + side*Math.PI/4;
+        const clearance = car ? (side%4===0 ? 1.63 : .97) : .53;
+        const x = p.x + clearance*Math.sin(angle), z = p.z - clearance*Math.cos(angle);
+        if (clearStepTo(x,z) && !mobility.conflicts(atGate,car?null:p,x,z,floorHeight)) { exit=[x,z]; break; }
+      }
+      if (exit) p.set(exit[0],eyeHeight(...exit),exit[1]);
+      mobility.face(vehicle.heading,true);
+      resetRideInput();
+      sound.board(vehicle.kind,false);
+      if (!exit) (visitStop ?? jump)(focusStop);
+    }
+
+    function recoveryPose(vehicle) {
+      const p = camera.position;
+      for (let i=rideTrail.length-1;i>=0;i--) {
+        const pose = rideTrail[i], distance = Math.hypot(pose.x-p.x,pose.z-p.z);
+        if (pose.north === atGate && distance > .40 && distance < 2.5 && clearStepTo(pose.x,pose.z) &&
+            clearRidePose(vehicle,pose.x,pose.z,pose.heading)) return pose;
+      }
+      // A bike can be mounted already very close to a post, before it has any trail.
+      for (const radius of [.62,1.06,1.57,2.05]) {
+        for (const offset of [4,3,5,2,6,1,7,0]) {
+          const direction = vehicle.heading + offset*Math.PI/4;
+          const x = p.x+radius*Math.sin(direction), z = p.z-radius*Math.cos(direction);
+          if (!clearStepTo(x,z)) continue;
+          for (const heading of [vehicle.heading,direction]) {
+            if (clearRidePose(vehicle,x,z,heading)) return {x,z,heading};
+          }
+        }
+      }
+    }
+
+    function recoverVehicle() {
+      const vehicle = mobility.mounted;
+      if (!active || !vehicle || window.CampusLoading.active) return;
+      const pose = recoveryPose(vehicle), p = camera.position;
+      if (!pose) {
+        dismount(vehicle);
+        mobility.notify("已下车，可步行离开");
+        return;
+      }
+      yaw += pose.heading-vehicle.heading;
+      vehicle.heading = pose.heading;
+      vehicle.speed = vehicle.steer = 0;
+      vehicle.blocked = false;
+      p.set(pose.x,eyeHeight(pose.x,pose.z),pose.z);
+      rideTrail.length = 0;
+      rememberRidePose(vehicle);
+      mobility.face(vehicle.heading,true);
+      mobility.notify("已退回可通行处");
+      resetRideInput();
+      sound.recover();
+    }
+
+    function togglePerspective() {
+      if (!active || window.CampusLoading.active) return;
+      mobility.togglePerspective(root=>{
+        const world = currentScene();
+        return window.CampusWalkScenery.prepareActor(renderer,world,camera,root,()=>active && world===currentScene());
+      },()=>{dirty=true;});
+    }
+
+    function prepareVehicle(kind) {
+      const world = currentScene();
+      return mobility.prepareVisual(kind,root=>window.CampusWalkScenery.prepareActor(
+        renderer,world,camera,root,()=>active && world===currentScene()),()=>requestRender(false));
+    }
+
+    async function toggleVehicle() {
+      if (!active || window.CampusLoading.active || mounting) return;
+      const p = camera.position, vehicle = mobility.mounted;
+      if (vehicle) {
+        sound.unlock();
+        dismount(vehicle);
+        return;
+      }
+      const nearby = mobility.nearest(atGate,p,floorHeight,openForActor);
+      if (!nearby) return;
+      sound.unlock();
+      if (!mobility.hasVisual(nearby.kind)) {
+        const world = currentScene();
+        mounting = true;
+        const dismiss = mobility.notify("正在准备"+nearby.profile.name);
+        try { await prepareVehicle(nearby.kind); }
+        catch (error) { console.warn("车辆模型未能加载",error); }
+        finally { mounting = false; dismiss(); }
+        if (!active || window.CampusLoading.active || world!==currentScene() || document.querySelector("dialog[open]") ||
+            mobility.nearest(atGate,p,floorHeight,openForActor)!==nearby) return;
+      }
+      mobility.mount(nearby);
+      yaw = nearby.heading;
+      pitch = roll = 0;
+      photoPose = photoDeparture = null;
+      photoEyeLift = 0;
+      gateSpan = walkGateSpan;
+      p.set(nearby.x,eyeHeight(nearby.x,nearby.z),nearby.z);
+      rideTrail.length = 0;
+      rememberRidePose(nearby);
+      if(atGate)exploreGate();
+      updateLens();
+      resetRideInput();
+      sound.board(nearby.kind,true);
+    }
+
+    function steerVehicle(vehicle, turn, dt) {
+      const car = vehicle.kind==="sedan";
+      const speed = vehicle.speed;
+      const rotation = car ? Math.tan(vehicle.steer)*speed*dt/(2*vehicle.profile.axle) :
+        turn*dt*(1.87-.66*Math.min(1,Math.abs(speed)/4));
+      if (Math.abs(rotation)<.00005) return false;
+      const p = camera.position;
+      const heading = vehicle.heading+rotation;
+      if (!vehicleFootprint(vehicle,p.x,p.z,p.x,p.z,heading,0,(a,b)=>hitBoundary(p.x,p.z,a,b,true)) ||
+          (car && mobility.conflicts(atGate,p,p.x,p.z,floorHeight,vehicle,heading))) return false;
+      vehicle.heading = heading;
+      yaw += rotation;
+      return true;
+    }
+
+    function drive(vehicle, input, turn, dt, boost=false) {
+      const {profile} = vehicle;
+      const before = vehicle.speed, previousSteer = vehicle.steer, wasBlocked = vehicle.blocked;
+      const wasBraking = vehicle.braking;
+      const max = boost && profile.boost ? profile.boost : profile.max;
+      const acceleration = profile.acceleration*(boost && profile.boost ? 1.48 : 1);
+      vehicle.braking = input<0 && before>.035;
+      if (vehicle.braking && !wasBraking) sound.brake(before);
+      if (input < 0 && before <= 0) {
+        vehicle.reverseHold += dt;
+        if (vehicle.reverseHold>=.22) vehicle.speed = Math.max(-profile.reverse,before-2.2*dt);
+      } else {
+        vehicle.reverseHold = 0;
+        if (input > 0) vehicle.speed = before<0 ? Math.min(0,before+7.7*dt) :
+          before>max ? Math.max(max,before-3.5*dt) : Math.min(max,before+acceleration*dt);
+        else if (input < 0) vehicle.speed = Math.max(0,before-profile.brake*dt);
+        else vehicle.speed = Math.sign(before)*Math.max(0,Math.abs(before)-profile.coast*dt);
+      }
+      if (input >= 0) vehicle.reverseBlocked = 0;
+      const lock = vehicle.kind==="sedan" ? .54/(1+Math.abs(vehicle.speed)*.16) : .44;
+      vehicle.steer = T.MathUtils.lerp(previousSteer,lock*turn,1-Math.exp(-13*dt));
+      if (Math.abs(vehicle.steer)<.006) vehicle.steer=0;
+      const turning = steerVehicle(vehicle,turn,dt);
+      const distance = (vehicle.speed+before)*.5*dt;
+      const steps = Math.ceil(Math.abs(distance)/.14);
+      let moved = false;
+      for (let i=0;i<steps;i++) {
+        if (move(Math.sign(distance),0,Math.abs(distance)/steps,0,vehicle.heading)) {
+          vehicle.blocked = false;
+          vehicle.reverseBlocked = 0;
+          moved = true;
+          continue;
+        }
+        vehicle.speed = 0;
+        if (!(loadingPanel.dataset.blocking === "true" && loadingRetry.hidden)) {
+          if (!vehicle.blocked) sound.contact(false,vehicle.kind,Math.abs(before));
+          vehicle.blocked = true;
+          if (input < 0 && distance < 0) vehicle.reverseBlocked += dt;
+        }
+        break;
+      }
+      if (moved) rememberRidePose(vehicle);
+      if (vehicle.reverseBlocked >= .31) {
+        recoverVehicle();
+        return true;
+      }
+      return turning || vehicle.speed!==before || vehicle.steer!==previousSteer ||
+        vehicle.blocked!==wasBlocked || vehicle.braking!==wasBraking;
+    }
+
     function clearInput() {
       keyDown.clear();
       held.clear();
       motion.set(0, 0);
+      if (mobility.mounted) {
+        mobility.mounted.speed = mobility.mounted.reverseHold = mobility.mounted.reverseBlocked = 0;
+        mobility.mounted.braking = false;
+        dirty = true;
+      }
       drag = null;
       for (const button of movementButtons) button.classList.remove("is-held");
+    }
+
+    function openCheats() {
+      if (!active || window.CampusLoading.active || document.querySelector("dialog[open]")) return;
+      sound.unlock();
+      clearInput();
+      cheats.open();
+    }
+
+    function landingSite(kind) {
+      const vehicle = {kind,profile:profiles[kind]};
+      const {x,z} = camera.position, floor = floorHeight(x,z);
+      let skyIsClear;
+      for (const range of [4.2,5.8,3.2,7.4]) {
+        for (const turn of [0,.41,-.41,.78,-.78,1.28,-1.28,Math.PI]) {
+          const ray = yaw+turn;
+          const px = x+Math.sin(ray)*range, pz = z-Math.cos(ray)*range;
+          if (waitsForEntranceGround(px,pz) || (!atGate && !grounds.readyAt(px,pz))) continue;
+          const height = floorHeight(px,pz);
+          if (Math.abs(height-floor)>.53 || !clearStepTo(px,pz)) continue;
+          for (const angle of [0,Math.PI/2,-Math.PI/2,Math.PI]) {
+            const heading = yaw+angle;
+            if (!clearRidePose(vehicle,px,pz,heading)) continue;
+            const rollout = kind==="sedan" ? [1.14,2.35] : [1.2];
+            if (!rollout.every(step=>clearRidePose(vehicle,px+Math.sin(heading)*step,pz-Math.cos(heading)*step,heading))) continue;
+            skyIsClear ??= window.CampusWalkAirdrop.skyProbe(currentScene());
+            if (skyIsClear(px,pz,height,heading,vehicle.profile)) return {x:px,z:pz,heading,north:atGate};
+          }
+        }
+      }
+    }
+
+    async function summonVehicle(kind,current) {
+      if (!active || window.CampusLoading.active) return "路段就绪后可以空投。";
+      if (mobility.drops.active) return "上一辆车正在落地。";
+      const site = landingSite(kind);
+      if (!site) return "附近没有空投落点。走到开阔处再试。";
+      try { await prepareVehicle(kind); }
+      catch (error) {
+        console.warn("空投车辆模型未能加载",error);
+        return "车辆模型加载失败，可以重新输入重试。";
+      }
+      if (!current() || !active || window.CampusLoading.active) return "路段就绪后可以空投。";
+      yaw = Math.atan2(site.x-camera.position.x,camera.position.z-site.z);
+      pitch = .13;
+      roll = 0;
+      watchDrop = !reducedMotion.matches;
+      if (atGate) exploreGate();
+      orient();
+      mobility.launch(kind,site,currentScene(),floorHeight(site.x,site.z),performance.now());
+      sound.drop();
+      mobility.notify(profiles[kind].name+"正在空投");
+      dirty = true;
+    }
+
+    function playDropLanding(vehicle) {
+      if (vehicle.north===atGate) sound.land(vehicle.kind);
     }
 
     function isUsableKey(event) {
@@ -674,9 +1038,29 @@
     }
 
     window.addEventListener("keydown", (event) => {
-      if (!isUsableKey(event) || !keys.has(event.code)) return;
+      if (!isUsableKey(event)) return;
+      if (event.code === "KeyV" || event.code === "KeyE" || event.code === "KeyC") {
+        event.preventDefault();
+        if (!event.repeat) {
+          if (event.code==="KeyC") openCheats();
+          else if (event.code==="KeyV") togglePerspective();
+          else toggleVehicle();
+        }
+        return;
+      }
+      if (!keys.has(event.code)) return;
       event.preventDefault();
+      if (!event.repeat) sound.unlock();
       keyDown.add(event.code);
+    });
+    document.getElementById("walk-cheats").addEventListener("click",openCheats);
+    document.getElementById("walk-perspective").addEventListener("click",togglePerspective);
+    document.getElementById("walk-bike").addEventListener("click",toggleVehicle);
+    document.getElementById("walk-bike-recover").addEventListener("click",recoverVehicle);
+    document.getElementById("walk-sprint").addEventListener("click",()=>{
+      sound.unlock();
+      mobility.setSprint(!mobility.sprinting);
+      dirty = true;
     });
     window.addEventListener("keyup", (event) => keyDown.delete(event.code));
     window.addEventListener("blur", clearInput);
@@ -706,10 +1090,32 @@
     }
 
     const vectors = { forward: [1, 0], back: [-1, 0], left: [0, -1], right: [0, 1] };
+    function tapMove(key, step) {
+      const vehicle = mobility.mounted;
+      if (!vehicle) {
+        const before = actorTravel;
+        move(...vectors[key],step * (mobility.sprinting ? 1.44 : 1));
+        sound.step(actorTravel-before,mobility.sprinting);
+      } else if (key === "back") {
+        if (Math.abs(vehicle.speed)>.08) {
+          sound.brake(vehicle.speed);
+          vehicle.speed=0;
+        }
+        else {
+          vehicle.reverseHold=.22;
+          drive(vehicle,-1,0,.25);
+        }
+      }
+      else if (key === "forward") drive(vehicle,1,0,.12,mobility.sprinting);
+      else if (vehicle.kind==="sedan") drive(vehicle,0,vectors[key][1],.04);
+      else steerVehicle(vehicle,vectors[key][1],.04);
+      dirty = true;
+    }
     for (const button of movementButtons) {
       const key = button.dataset.walkMove;
       button.addEventListener("pointerdown", (event) => {
         if (!active || event.button !== 0) return;
+        if (event.pointerType==="mouse") sound.unlock();
         event.preventDefault();
         button.setPointerCapture(event.pointerId);
         held.set(event.pointerId, { key, since: performance.now(), walking: false });
@@ -718,9 +1124,9 @@
       for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
         button.addEventListener(type, (event) => {
           const hold = held.get(event.pointerId);
-          if (hold && type === "pointerup" && !hold.walking) {
-            move(...vectors[key], 0.46);
-            dirty = true;
+          if (hold && type === "pointerup") {
+            sound.unlock();
+            if (!hold.walking) tapMove(key,.46);
           }
           held.delete(event.pointerId);
           button.classList.remove("is-held");
@@ -729,8 +1135,8 @@
       button.addEventListener("click", (event) => {
         // Keyboard and assistive clicks have no pointer. A Chrome touch tap can also report detail=0.
         if (active && event.detail===0 && !event.pointerType && !event.sourceCapabilities?.firesTouchEvents) {
-          move(...vectors[key], 0.52);
-          dirty = true;
+          sound.unlock();
+          tapMove(key,.52);
         }
       });
     }
@@ -742,20 +1148,33 @@
         selectStop(stop);
       });
     }
+    function entranceDetailIdle() {
+      return !active || (!window.CampusLoading.active && !drag && !keyDown.size && !held.size);
+    }
+
     function tick(time) {
-      if(firstFrameAt!==Infinity && !mapLoad && connection) {
+      const interactive=!window.CampusLoading.active;
+      if(interactive && interactiveSince===Infinity)interactiveSince=time;
+      if(interactive && !mapLoad && connection) {
         const {x,z}=camera.position;
         if(atGate && needsPlazaBackdrop(x,z))loadPlazaBackdrop(-67,0,false);
         else if(!atGate && !gateVisit?.approachReady && connection.westHandoff(x-8,z,false))loadNorthApproach(false);
       }
-      if(time-firstFrameAt>450) {
-        if(atGate && focusStop==="north-gate-walk-in" && !gateVisit.approachReady && !mapLoad)
-          loadNorthApproach(false);
-        if(atGate && camera.position.z> -25 && !gateRefining) {
-          gateRefining=true;
-          northGate.refineMaterials().then(()=>requestRender(false),()=>{});
+      if(interactive && time-interactiveSince>450) {
+        const entrance=atGate && camera.position.z> -25;
+        // Looking around the entrance only changes the camera. Walking toward the loading line prefetches the route.
+        if(!entrance || entranceDetailIdle()) {
+          if(entrance && focusStop==="north-gate-walk-in" && !gateVisit.approachReady && !mapLoad)
+            loadNorthApproach(false);
+          if(entrance && !gateRefining) {
+            gateRefining=true;
+            northGate.refineMaterials(entranceDetailIdle).then(()=>requestRender(false),()=>{});
+          }
+          reflections.nearby(atGate?gateVisit.scene:scene,camera.position.x,camera.position.z,atGate);
         }
-        reflections.nearby(atGate?gateVisit.scene:scene,camera.position.x,camera.position.z,atGate);
+      }
+      if (interactive && time-interactiveSince>670 && !mapLoad && entranceDetailIdle()) {
+        mobility.prepareNearby(atGate,camera.position,prepareVehicle);
       }
       const elapsed = previousTime == null ? 0 : (time - previousTime) / 1000;
       const dt = Math.min(.24,elapsed);
@@ -773,6 +1192,10 @@
       const forward = Number(has("KeyW", "ArrowUp") || heldDirections.has("forward")) - Number(has("KeyS", "ArrowDown") || heldDirections.has("back"));
       const across = Number(has("KeyD") || heldDirections.has("right")) - Number(has("KeyA") || heldDirections.has("left"));
       const turn = Number(has("ArrowRight")) - Number(has("ArrowLeft"));
+      const vehicle = mobility.mounted;
+      const speedUp = mobility.sprinting || has("ShiftLeft", "ShiftRight");
+      const running = !vehicle && speedUp;
+      const boosting = Boolean(vehicle?.profile.boost && speedUp && forward>0);
       const factor = 1 - Math.exp(-13 * dt);
       let byEntrance=0;
       if(atGate){
@@ -781,14 +1204,14 @@
         byEntrance=Math.max(smooth(z,-56,-30),smooth(z,-94,-82)*roadside);
       }
       // The gate model uses 1.86 metres per world unit, including the visitor's eye height.
-      const speed = has("ShiftLeft", "ShiftRight") ? 2.6 : T.MathUtils.lerp(1.62,.84,byEntrance);
-      const wish = new T.Vector2(across, forward);
+      const speed = running ? 2.6 : T.MathUtils.lerp(1.62,.84,byEntrance);
+      wish.set(across, forward);
       if (wish.lengthSq() > 1) wish.normalize();
-      motion.lerp(wish.multiplyScalar(speed), factor);
+      if (!vehicle) motion.lerp(wish.multiplyScalar(speed), factor);
       let carried = false;
       const ridingFloor = libraryFloor;
       const ride = libraryLobby?.escalators.rides[ridingFloor];
-      if (ride && !reducedMotion.matches) {
+      if (!vehicle && ride && !reducedMotion.matches) {
         const beltSpeed = ride.direction*libraryLobby.escalators.speed;
         const steps = Math.ceil(beltTime*Math.abs(beltSpeed)/.24);
         // Catch up after a slow frame in short moves, so the landing still stops the ride.
@@ -799,7 +1222,13 @@
       }
       let walking=false;
       const beforeX=camera.position.x,beforeZ=camera.position.z,startedAtGate=atGate;
-      if(motion.lengthSq()>.0008){
+      if (vehicle) {
+        if (drive(vehicle,forward,T.MathUtils.clamp(turn+across,-1,1),dt,boosting)) {
+          orient();
+          dirty = true;
+        }
+        if (actorTravel) dirty = true;
+      } else if(motion.lengthSq()>.0008){
         // Catch up part of a slow frame without skipping a collision or a scene boundary.
         const steps=Math.ceil(dt/.08);
         for(let i=0;i<steps && move(motion.y,motion.x,dt/steps);i++)walking=true;
@@ -807,12 +1236,14 @@
       if (walking) {
         const travel=startedAtGate===atGate?Math.hypot(camera.position.x-beforeX,camera.position.z-beforeZ):0;
         stride+=T.MathUtils.lerp(dt*7.6,travel*1.86*2*Math.PI/.79,byEntrance);
+        sound.step(travel,running);
       }
-      const bob = !reducedMotion.matches && walking ? T.MathUtils.lerp(.018,.012,byEntrance)*Math.sin(stride) : 0;
+      sound.drive(interactive?mobility.mounted:null,forward,boosting);
+      const bob = !reducedMotion.matches && !mobility.third && walking ? T.MathUtils.lerp(.018,.012,byEntrance)*Math.sin(stride) : 0;
       const elevation = eyeHeight(camera.position.x, camera.position.z) + bob;
       const rise = Math.abs(camera.position.y - elevation) > 0.002;
       if (rise) camera.position.y = T.MathUtils.lerp(camera.position.y, elevation, reducedMotion.matches ? 1 : factor);
-      if (turn) {
+      if (turn && !vehicle) {
         yaw += turn * dt * 1.38;
         if(atGate)exploreGate();
       }
@@ -828,7 +1259,27 @@
       const animateEscalator=!atGate && !reducedMotion.matches && Math.abs(camera.position.z)<9.8 &&
         camera.position.x> -9.2 && camera.position.x<4;
       if (animateEscalator) escalatorTravel+=beltTime*libraryLobby.escalators.speed;
-      if (dirty || ((animateCreek || animateLake || animateEscalator) && time - lastFrame >= 90)) {
+      if (boundary.update(time)) dirty = true;
+      let airdropTarget;
+      const falling = mobility.drops.active;
+      if (mobility.drops.advance(time,playDropLanding)) {
+        dirty = true;
+        if (drag || forward || across || turn || falling.north!==atGate) watchDrop = false;
+        if (watchDrop) {
+          const p = camera.position;
+          const distance = Math.hypot(falling.x-p.x,falling.z-p.z);
+          const height = floorHeight(falling.x,falling.z)+falling.dropHeight+.43;
+          const targetPitch = T.MathUtils.clamp(Math.atan2(height-p.y,distance),-.26,.96);
+          pitch += (targetPitch-pitch)*factor;
+          if (mobility.third) airdropTarget=dropFocus.set(falling.x,height,falling.z);
+          orient();
+        }
+        if (!mobility.drops.active) {
+          watchDrop = false;
+          if (falling.north===atGate) mobility.notify(falling.profile.name+"已落地，靠近即可上车");
+        }
+      }
+      if (dirty || mobility.settling || ((animateCreek || animateLake || animateEscalator) && time - lastFrame >= 90)) {
         if(atGate) { gateVisit.followSun(renderer,camera);gateVisit.updateWater(time/1000); }
         else {
           const {smoothWalk,softwareWalk}=camera.userData;
@@ -836,12 +1287,16 @@
           if (animateEscalator) grounds.library?.animateEscalators(escalatorTravel);
           grounds.animate(time / 1000);
         }
-        renderer.render(atGate ? gateVisit.scene : scene, camera);
+        const current = currentScene();
+        const view = mobility.draw(current,atGate,camera.position,yaw,pitch,floorHeight,openForActor,
+          actorTravel,running,dt,airdropTarget);
+        actorTravel = 0;
+        mobility.display(mobility.nearest(atGate,camera.position,floorHeight,openForActor),running,boosting);
+        renderer.render(current, view);
         if(placePending) {
           readPlace(focusStop);
           placePending=false;
         }
-        if(firstFrameAt===Infinity)firstFrameAt=performance.now();
         lastFrame = time;
         dirty = false;
       }
@@ -867,14 +1322,20 @@
       camera.aspect = width / height;
       updateLens();
       updateRenderBudget();
-      if(atGate && photoPose) camera.position.z=photoDistance();
+      if(atGate && photoPose && !mobility.third) camera.position.z=photoDistance();
       dirty = true;
     }
 
     function setActive(next) {
       active = next;
+      sound.setActive(next);
       updateRenderBudget();
-      if(!next)cancelPending();
+      if(!next) {
+        cancelPending();
+        boundary.hide();
+        mobility.park(atGate,camera.position);
+        mobility.hide();
+      }
       previousTime = null;
       dirty = true;
       clearInput();
@@ -890,7 +1351,7 @@
         }
         return window.CampusRainFlight.create(renderer,gate,camera,softwareRenderer,mode);
       },
-      prepareDrawing:current=>window.CampusWalkScenery.preparePrograms(renderer,atGate?gateVisit.scene:scene,camera,current),
+      prepareDrawing:current=>window.CampusWalkScenery.preparePrograms(renderer,currentScene(),camera,current,false,[boundary.mesh]),
       get stop() { return focusStop; }, get atNorthGate() { return atGate; } };
   }
 

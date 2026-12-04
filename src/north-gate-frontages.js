@@ -147,11 +147,12 @@
   }
 
   function backBuildings(group){
-    const {box,flush}=window.CampusGeometry.batch(group);
     const frame=mat("街边住楼白色窗框",0xd1c6b5,null),glass=mat("街边住楼灰蓝玻璃",0x596967,null,{roughness:.36,metalness:.27});
     const pane=mat("住楼窗洞",0x5e564d,null),balcony=mat("住楼封阳台栏板",0x989e8d,null);
     const roof=mat("民居灰褐屋顶",0x635f56,null),duct=mat("外墙管道和空调罩",0xa99d8d,null);
     for(const [x,z,w,d,h,angle,color] of buildings){
+      // Keep visibility bounds on each building so turning away also culls its windows.
+      const {box,flush}=window.CampusGeometry.batch(group);
       const body=cladding("黄河路米褐色楼墙",color,.40,.24), cs=Math.cos(angle),sn=Math.sin(angle),baseY=Math.max(0,northGrade(z));
       const at=(m,u,y,v,a,b,c)=>box(m,x+u*cs+v*sn,baseY+y,z-u*sn+v*cs,a,b,c,angle);
       at(body,0,h/2,0,w,h,d);
@@ -182,7 +183,9 @@
           }
         }
       }
+      flush();
     }
+    const {box,flush}=window.CampusGeometry.batch(group);
     const sheet=mat("西湖路双跨蓝灰弧顶",0x66849a,null,{side:T.DoubleSide,metalness:.25,roughness:.54});
     const shedWall=cladding("西湖路矮楼浅灰墙",0xabaeaa,.43,.18);
     for(const [x,z,width,length] of [[-13.42,118.83,4.02,19.72],[-17.80,119.15,4.17,19.54],[-14.74,104.92,7.21,6.28]]){

@@ -182,6 +182,25 @@ img { display: block; }
 .walk-hud, .map-hud { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
 .walk-toolbar, .walking-actions { position: absolute; display: flex; align-items: center; gap: 7px; pointer-events: auto; }
 .walk-toolbar { top: calc(var(--safe-top) + 104px); right: var(--side); }
+.walk-mobility {
+  position: absolute;
+  top: calc(var(--safe-top) + 158px);
+  right: var(--side);
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  pointer-events: none;
+}
+.walk-mobility .top-action { min-height: 40px; padding-inline: 10px; pointer-events: auto; }
+.walk-mobility-row { display: flex; gap: 6px; }
+.walk-mobility .top-action[aria-pressed="true"] { background: #e9edda; color: #20392e; border-color: #d5dbc3; }
+.walk-mobility kbd { min-width: 17px; margin-left: 1px; padding: 1px 3px; border: 1px solid currentColor; border-radius: 3px; font: 600 10px/1.1 monospace; opacity: .68; text-align: center; }
+.walk-speed { padding: 4px 9px; border: 1px solid #c5d9be66; border-radius: 6px; background: #162c24e8; color: #f1efdc; font: 700 19px/1.15 ui-monospace, monospace; }
+.walk-speed small { color: #d4e0ce; font-size: 10px; }
+.walk-bike-feedback { max-width: 160px; padding: 4px 8px; border-radius: 5px; background: #162c24e8; color: #f1efdc; font-size: 11px; }
+.bike-touch { display: none; }
+[data-tools="closed"] .walk-mobility { top: calc(var(--safe-top) + 79px); }
+[data-tools="closed"] .viewport[data-perspective="first"][data-travel="walk"] .walk-mobility { display: none; }
 .disclosure-icon { width: 13px; height: 13px; pointer-events: none; }
 .walking-actions { right: calc(var(--side) + 148px); bottom: calc(var(--controls-offset) + 25px); }
 .walk-action-links { display: flex; align-items: center; gap: 7px; }
@@ -465,6 +484,17 @@ img { display: block; }
 .eyebrow { color: var(--muted); font-size: 10px; letter-spacing: .1em; }
 .dialog-close { width: 44px; height: 44px; flex: none; border: 1px solid var(--edge); border-radius: 5px; background: transparent; font-size: 22px; }
 .controls-dialog { width: min(530px, calc(100vw - 34px)); max-height: calc(var(--screen-height) - 36px); margin: auto; padding: 18px; overflow: auto; }
+.cheats-dialog { width: min(385px, calc(100vw - 34px)); }
+.cheat-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 17px; }
+.cheat-choices .top-action { justify-content: center; min-height: 44px; white-space: nowrap; }
+.cheat-choices [aria-pressed="true"] { color: var(--paper-ink); background: var(--paper); border-color: #fff3d9bd; }
+#walk-cheats-instructions { margin: 19px 0 9px; color: var(--soft); font-size: 13px; }
+.cheat-keys { display: flex; gap: 7px; }
+.cheat-keys button { flex: 1; min-width: 0; min-height: 46px; border: 1px solid var(--edge); border-radius: 6px;
+  color: #e5ecde; background: #0f261f; font: 650 19px/1 ui-monospace, monospace; }
+.cheat-keys button[aria-current="step"] { color: #fff5d4; border-color: #e7c38e; box-shadow: inset 0 -2px #bb8b59; }
+.cheat-keys button.is-complete { color: #172e25; background: #ade4c7; border-color: #beead1; }
+#walk-cheats-status { min-height: 1.5em; margin-top: 11px; color: #f3d3a7; font-size: 12px; }
 .controls-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
 .controls-touch { display: none; }
 .control-card { padding: 11px 12px 12px; border: 1px solid #e2e8ca37; border-radius: 7px; background: #1c372d; }
@@ -487,6 +517,11 @@ img { display: block; }
   #open-controls, .controls-desktop { display: none; }
   #open-controls-touch { display: inline-flex; }
   .controls-touch { display: grid; }
+  .walk-mobility .top-action { min-height: 44px; }
+  .walk-mobility kbd { display: none; }
+  .walk-bike-feedback { max-width: 122px; }
+  .bike-keyboard { display: none; }
+  .bike-touch { display: inline; }
 }
 .dialog-lead { margin: 16px 0; color: var(--soft); font-size: 12px; line-height: 1.7; }
 .source-list { display: grid; gap: 7px; }
@@ -532,6 +567,7 @@ img { display: block; }
   .scene-heading h1.long-title { font-size: 31px; }
   .scene-heading p { margin-top: 5px; font-size: 12px; }
   .walk-toolbar, .map-tools { top: calc(var(--safe-top) + 142px); }
+  .walk-mobility { top: calc(var(--safe-top) + 194px); }
   .walk-quality .tool-trigger { min-width: 58px; padding: 0 7px; gap: 4px; font-size: 11px; }
   .walk-quality .tool-trigger .ui-icon:first-child, #walk-fullscreen { display: none; }
   .walking-actions { right: var(--side); bottom: calc(var(--controls-offset) + 33px); flex-direction: column; align-items: flex-end; }
