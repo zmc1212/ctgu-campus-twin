@@ -1,0 +1,40 @@
+name: Notify Yichang Online of campus map changes
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'data/**'
+      - 'src/**'
+      - 'assets/**'
+      - '.github/workflows/notify-yichang.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MAP_PUBLISH_KEY: ${{ secrets.YICHANG_PUBLISH_KEY }}
+    steps:
+      - name: Trigger the separate game publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/yichang-publish-key"
+          known_hosts="$RUNNER_TEMP/yichang-known-hosts"
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          printf '%s\n' "$MAP_PUBLISH_KEY" > "$key"
+          unset MAP_PUBLISH_KEY
+          curl --fail --silent --show-error https://api.github.com/meta |
+            jq -er '.ssh_keys[] | select(startswith("ssh-ed25519 ")) | "github.com " + .' > "$known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
+          git init --quiet
+          remote=git@github.com:zmc1212/yichang-online.git
+          git fetch --quiet --depth=1 "$remote" refs/heads/main
+          git push "$remote" "FETCH_HEAD:refs/tags/campus-$GITHUB_SHA"
