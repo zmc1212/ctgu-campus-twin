@@ -11,6 +11,7 @@
     const gym=locations[1],gymLayout=window.CampusGymInterior.layout(gym.b);
     const gymFloor=(px,py,margin=0)=>window.CampusGymInterior.floor(gymLayout,py-gym.b.y,gym.b.x-px,margin);
     const fieldBase=grade(local(field.x,field.y)[1]), westFence=748.1;
+    const fenceEnds=[field.y-field.d/2-1.5,field.y+field.d/2+1.5];
     const northWalk=window.CampusStadiumNorthWalk.create({field,base:fieldBase,local,grade});
     const plazaY=level+1.01,plazaZ=library.y;
     const westJoinSouth=38;
@@ -178,6 +179,12 @@
       const [u,v]=squarePos(x,z);
       return Math.abs(v)<1.80 && u<=-77.81;
     }
+    function canCrossStadiumRails(x,z,a,b) {
+      const [fromX,fromY]=plan(x,z),[toX,toY]=plan(a,b);
+      if((fromX-westFence)*(toX-westFence)>=0)return true;
+      const crossingY=lerp(fromY,toY,(westFence-fromX)/(toX-fromX));
+      return crossingY<fenceEnds[0] || crossingY>fenceEnds[1];
+    }
     function publicLand(px,py) {
       if(northWalk.surface(px,py,.073)!==null)return true;
       if(northWalk.occupies(px,py))return false;
@@ -324,15 +331,15 @@
       for(let j=0;j<256;j+=64){g.beginPath();g.moveTo(0,j+.5);g.lineTo(256,j+.5);g.stroke();}
       const map=new T.CanvasTexture(fabric);map.encoding=T.sRGBEncoding;map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;
       const meshMat=new T.MeshLambertMaterial({map,transparent:true,depthWrite:false,side:T.DoubleSide,opacity:.66});
-      const wire=[],posts=[],groundEnds=[field.y-field.d/2-1.5,field.y+field.d/2+1.5];
+      const wire=[],posts=[];
       for(let j=0;j<=36;j++) {
-        const py=lerp(...groundEnds,j/36),[x,z]=local(westFence,py);
+        const py=lerp(...fenceEnds,j/36),[x,z]=local(westFence,py);
         wire.push([[x,fieldBase+.07,z],[x,fieldBase+1.84,z]]);
         posts.push([x,fieldBase+.94,z]);
       }
       const fence=ribbon(group,"中心体育场透空网围栏",meshMat,wire,.81);
       const fenceUV=fence.geometry.attributes.uv;
-      for(let j=0;j<wire.length;j++)for(const k of [0,1]) fenceUV.setXY(2*j+k,j/36*(groundEnds[1]-groundEnds[0])/.77,k*1.77/.64);
+      for(let j=0;j<wire.length;j++)for(const k of [0,1]) fenceUV.setXY(2*j+k,j/36*(fenceEnds[1]-fenceEnds[0])/.77,k*1.77/.64);
       const upright=new T.InstancedMesh(new T.CylinderGeometry(.039,.049,1.91,8),new T.MeshStandardMaterial({color:0x315e7a,metalness:.38,roughness:.52}),posts.length);
       posts.forEach((p,i)=>upright.setMatrixAt(i,new T.Matrix4().makeTranslation(...p)));
       upright.name="田径场蓝色栏柱";upright.castShadow=true;group.add(upright);
@@ -431,7 +438,7 @@
         tree(...local(field.x+u,field.y+v),range(5.2,7.6),range(2.31,3.16),"broadleaf");
       }
     }
-    return {stops,paths,level:plazaY,bearing,fromSquare,squarePos,westHandoff,deck,bridgeClear,publicLand,ground,meshFloor,clear,floor,build,plant,region,
+    return {stops,paths,level:plazaY,bearing,fromSquare,squarePos,westHandoff,deck,bridgeClear,publicLand,canCrossStadiumRails,ground,meshFloor,clear,floor,build,plant,region,
       plazaStadium,plazaStadiumClearance,plazaStadiumGround};
   }
   window.CampusSportsReach={create};
