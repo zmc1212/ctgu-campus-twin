@@ -184,6 +184,17 @@
     const stationSelect = document.getElementById("gate-station");
     const stopButtons = [...document.querySelectorAll("#landmark-tray [data-walk-stop]")];
     const movementButtons = [...document.querySelectorAll("#viewport [data-walk-move]")];
+    const joystick = document.getElementById("walk-joystick");
+    const touchMode = document.getElementById("touch-move-mode");
+    const touchModeKey = "campus-touch-move";
+    const stick = new T.Vector2();
+    let stickPointer = null;
+    try {
+      if (localStorage.getItem(touchModeKey) === "buttons") {
+        viewport.dataset.touchMove = "buttons";
+        touchMode.setAttribute("aria-pressed", "true");
+      }
+    } catch {}
     const keyDown = new Set();
     const held = new Map();
     const vector = new T.Vector3();
@@ -963,6 +974,7 @@
     function clearInput() {
       keyDown.clear();
       held.clear();
+      resetJoystick();
       motion.set(0, 0);
       if (mobility.mounted) {
         mobility.mounted.speed = mobility.mounted.reverseHold = mobility.mounted.reverseBlocked = 0;
@@ -1090,6 +1102,60 @@
     }
 
     const vectors = { forward: [1, 0], back: [-1, 0], left: [0, -1], right: [0, 1] };
+    function resetJoystick() {
+      if (stickPointer === null) return;
+      const pointer = stickPointer;
+      stickPointer = null;
+      stick.set(0, 0);
+      joystick.classList.remove("is-held");
+      joystick.style.removeProperty("--stick-x");
+      joystick.style.removeProperty("--stick-y");
+      if (joystick.hasPointerCapture(pointer)) joystick.releasePointerCapture(pointer);
+    }
+
+    function positionJoystick(event) {
+      const box = joystick.getBoundingClientRect();
+      const radius = box.width * .32;
+      if (!radius) {
+        resetJoystick();
+        return;
+      }
+      const x = (event.clientX - (box.left + box.width / 2)) / radius;
+      const y = (event.clientY - (box.top + box.height / 2)) / radius;
+      const length = Math.hypot(x, y);
+      const cap = Math.max(1, length);
+      joystick.style.setProperty("--stick-x", `${x / cap * radius}px`);
+      joystick.style.setProperty("--stick-y", `${y / cap * radius}px`);
+      const power = T.MathUtils.clamp((length - .14) / .86, 0, 1);
+      stick.set(x, -y).setLength(power);
+    }
+
+    joystick.addEventListener("pointerdown", (event) => {
+      if (!active || window.CampusLoading.active || stickPointer !== null || event.button !== 0) return;
+      event.preventDefault();
+      stickPointer = event.pointerId;
+      joystick.setPointerCapture(stickPointer);
+      joystick.classList.add("is-held");
+      positionJoystick(event);
+    });
+    joystick.addEventListener("pointermove", (event) => {
+      if (event.pointerId === stickPointer) positionJoystick(event);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      joystick.addEventListener(type, (event) => {
+        if (event.pointerId !== stickPointer) return;
+        if (type === "pointerup") sound.unlock();
+        resetJoystick();
+      });
+    }
+    touchMode.addEventListener("click", () => {
+      clearInput();
+      const buttons = viewport.dataset.touchMove !== "buttons";
+      viewport.dataset.touchMove = buttons ? "buttons" : "joystick";
+      touchMode.setAttribute("aria-pressed", String(buttons));
+      try { localStorage.setItem(touchModeKey, viewport.dataset.touchMove); } catch {}
+    });
+
     function tapMove(key, step) {
       const vehicle = mobility.mounted;
       if (!vehicle) {
@@ -1149,7 +1215,7 @@
       });
     }
     function entranceDetailIdle() {
-      return !active || (!window.CampusLoading.active && !drag && !keyDown.size && !held.size);
+      return !active || (!window.CampusLoading.active && !drag && !keyDown.size && !held.size && stickPointer === null);
     }
 
     function tick(time) {
@@ -1189,8 +1255,10 @@
           heldDirections.add(hold.key);
         }
       }
-      const forward = Number(has("KeyW", "ArrowUp") || heldDirections.has("forward")) - Number(has("KeyS", "ArrowDown") || heldDirections.has("back"));
-      const across = Number(has("KeyD") || heldDirections.has("right")) - Number(has("KeyA") || heldDirections.has("left"));
+      const forward = T.MathUtils.clamp(stick.y + Number(has("KeyW", "ArrowUp") || heldDirections.has("forward")) -
+        Number(has("KeyS", "ArrowDown") || heldDirections.has("back")), -1, 1);
+      const across = T.MathUtils.clamp(stick.x + Number(has("KeyD") || heldDirections.has("right")) -
+        Number(has("KeyA") || heldDirections.has("left")), -1, 1);
       const turn = Number(has("ArrowRight")) - Number(has("ArrowLeft"));
       const vehicle = mobility.mounted;
       const speedUp = mobility.sprinting || has("ShiftLeft", "ShiftRight");

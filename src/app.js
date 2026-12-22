@@ -358,21 +358,45 @@
     });
 
     const fullscreen = get("walk-fullscreen");
-    if (document.fullscreenEnabled) {
-      fullscreen.hidden = false;
-      fullscreen.title = "切换全屏";
-      fullscreen.addEventListener("click", async () => {
-        try {
-          if (document.fullscreenElement) await document.exitFullscreen();
-          else await document.documentElement.requestFullscreen();
-        } catch {
-          fullscreen.title = "当前浏览器无法切换全屏";
-        }
-      });
-      document.addEventListener("fullscreenchange", () => {
-        fullscreen.setAttribute("aria-pressed", String(Boolean(document.fullscreenElement)));
-      });
+    const fullscreenLabel = get("walk-fullscreen-label");
+    const rotateHint = get("walk-rotate-hint");
+    const touchScreen = matchMedia("(pointer: coarse)");
+    const landscape = matchMedia("(orientation: landscape)");
+    function syncFullscreen() {
+      const entered = Boolean(document.fullscreenElement);
+      const label = entered ? "退出全屏" : touchScreen.matches ? "横屏漫游" : "切换全屏";
+      fullscreen.hidden = !document.fullscreenEnabled && !touchScreen.matches;
+      fullscreen.title = label;
+      fullscreen.setAttribute("aria-label", label);
+      fullscreen.setAttribute("aria-pressed", String(entered));
+      fullscreenLabel.textContent = entered ? "退出" : "横屏";
+      if (!entered) rotateHint.hidden = true;
     }
+    fullscreen.addEventListener("click", async () => {
+      rotateHint.hidden = true;
+      const orientation = screen.orientation;
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+          return;
+        }
+        if (touchScreen.matches && (!document.fullscreenEnabled || typeof orientation?.lock !== "function")) {
+          rotateHint.hidden = landscape.matches;
+          return;
+        }
+        await document.documentElement.requestFullscreen();
+        if (touchScreen.matches) await orientation.lock("landscape");
+      } catch {
+        if (touchScreen.matches) rotateHint.hidden = landscape.matches;
+        else fullscreen.title = "当前浏览器无法切换全屏";
+      }
+    });
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    touchScreen.addEventListener("change", syncFullscreen);
+    landscape.addEventListener("change", () => {
+      if (landscape.matches) rotateHint.hidden = true;
+    });
+    syncFullscreen();
 
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || event.defaultPrevented || loading.active || document.querySelector("dialog[open]") ||

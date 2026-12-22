@@ -288,6 +288,8 @@ def check(browser, url, touch, trace_dir, route="ningju"):
     with browser.new_context(viewport={"width": width, "height": height}, has_touch=touch, is_mobile=touch,
                              device_scale_factor=2 if touch else 1, offline=touch) as context:
         page = context.new_page()
+        if touch:
+            page.add_init_script("localStorage.setItem('campus-touch-move', 'buttons')")
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text[:260]) if m.type=="error" or "GL_INVALID" in m.text else None)

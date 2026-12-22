@@ -52,22 +52,21 @@ READY = "window.mobilityQA.ready && document.querySelector('#viewport').dataset.
 
 
 @contextmanager
-def control(page, touch, direction):
+def control(page, touch_session, direction):
     key = {"forward": "w", "back": "s", "left": "a", "right": "d"}[direction]
-    if touch:
-        session = page.context.new_cdp_session(page)
-        box = page.locator(f'[data-walk-move="{direction}"]').bounding_box()
+    if touch_session:
+        box = page.locator("#walk-joystick").bounding_box()
         assert box, direction
-        session.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [
-            {'x': box['x'] + box['width']/2, 'y': box['y'] + box['height']/2}]})
+        dx, dy = {"forward": (0, -1), "back": (0, 1), "left": (-1, 0), "right": (1, 0)}[direction]
+        touch_session.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [
+            {'x': box['x'] + box['width']*(.5 + dx*.35), 'y': box['y'] + box['height']*(.5 + dy*.35)}]})
     else:
         page.keyboard.down(key)
     try:
         yield
     finally:
-        if touch:
-            session.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
-            session.detach()
+        if touch_session:
+            touch_session.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
         else:
             page.keyboard.up(key)
 
@@ -87,7 +86,7 @@ def position(page):
     return page.evaluate('currentWalker().position.toArray()')
 
 
-def steer_toward(page, touch, x, z):
+def steer_toward(page, touch_session, x, z):
     start = position(page)
     aim = math.atan2(x-start[0],start[2]-z)
     error = f'goal => Math.atan2(Math.sin(goal+{ACTOR}.rotation.y),Math.cos(goal+{ACTOR}.rotation.y))'
@@ -96,18 +95,15 @@ def steer_toward(page, touch, x, z):
         if abs(delta) < .043:
             return
         direction = 'left' if delta < 0 else 'right'
-        if touch and abs(delta) < .29:
-            page.locator(f'[data-walk-move="{direction}"]').tap()
-        else:
-            with control(page,touch,direction):
-                page.wait_for_function(f"""([aim,sign]) => {{ const d=({error})(aim);
-                    return Math.abs(d)<.034 || Math.sign(d)!==sign; }}""",
-                    arg=[aim,math.copysign(1,delta)],timeout=6000)
+        with control(page,touch_session,direction):
+            page.wait_for_function(f"""([aim,sign]) => {{ const d=({error})(aim);
+                return Math.abs(d)<.034 || Math.sign(d)!==sign; }}""",
+                arg=[aim,math.copysign(1,delta)],timeout=6000)
     raise AssertionError(f'Could not turn towards {(x,z)} from {position(page)}')
 
 
-def brake(page, touch):
-    with control(page,touch,'back'):
+def brake(page, touch_session):
+    with control(page,touch_session,'back'):
         page.wait_for_function("document.getElementById('walk-speed-value').textContent==='0'")
 
 
@@ -186,12 +182,13 @@ def boundary_test(browser, address, touch):
                              device_scale_factor=2 if touch else 1,
                              has_touch=touch, is_mobile=touch, offline=touch) as context:
         page = context.new_page()
+        touch_session = context.new_cdp_session(page) if touch else None
         errors = arriving(page,address+'#wensi-shore')
         if not touch:
             page.keyboard.press('v')
             page.wait_for_function("walkFrame.camera.name==='跟随视角'",timeout=30000)
         assert page.evaluate(f"!{BOUNDARY}?.visible")
-        with control(page,touch,'forward'):
+        with control(page,touch_session,'forward'):
             page.wait_for_function(f"{BOUNDARY}?.visible",timeout=16000)
             page.wait_for_function(f"{BOUNDARY}.material.uniforms.progress.value>.15",timeout=3000)
             blocked = position(page)
@@ -205,7 +202,7 @@ def boundary_test(browser, address, touch):
             if touch:
                 page.emulate_media(reduced_motion='reduce')
                 page.wait_for_function(f"{BOUNDARY}.visible && {BOUNDARY}.material.uniforms.progress.value===1")
-        with control(page,touch,'back'):
+        with control(page,touch_session,'back'):
             page.wait_for_function("p=>Math.hypot(currentWalker().position.x-p[0],currentWalker().position.z-p[2])>.27",
                                    arg=blocked,timeout=6000)
         page.wait_for_function(f"!{BOUNDARY}?.visible",timeout=3000)
@@ -220,6 +217,7 @@ def vehicle_test(browser, address, touch):
                              device_scale_factor=2 if touch else 1,
                              has_touch=touch,is_mobile=touch,offline=touch) as context:
         page = context.new_page()
+        touch_session = context.new_cdp_session(page) if touch else None
         errors = arriving(page,address+'#'+stop)
         dialog = page.get_by_role('dialog',name='车辆秘籍')
         entered = dialog.locator('.cheat-keys .is-complete')
@@ -254,7 +252,7 @@ def vehicle_test(browser, address, touch):
         page.wait_for_function("testDrop.position.y<dropStart-.55",timeout=5000)
         page.wait_for_function(f"!{LANDING}",timeout=5000)
         assert page.evaluate('testDrop.position.y<dropStart-2')
-        with control(page,touch,'forward'):
+        with control(page,touch_session,'forward'):
             page.wait_for_function("""Math.hypot(currentWalker().position.x-testDrop.position.x,
                 currentWalker().position.z-testDrop.position.z)<2.05""",timeout=8500)
         button = page.get_by_role('button',name='骑共享电动车' if touch else '驾驶小轿车')
@@ -271,14 +269,14 @@ def vehicle_test(browser, address, touch):
             page.wait_for_function(f"walkFrame.camera.name==='跟随视角' && {ACTOR}?.userData.pose==='drive'",timeout=30000)
             page.keyboard.down('Shift')
         try:
-            with control(page,touch,'forward'):
+            with control(page,touch_session,'forward'):
                 page.wait_for_function("""min=>Number(document.querySelector('#walk-speed-value').textContent)>=min""",
                                        arg=33 if touch else 49,timeout=10000)
                 top = int(page.locator('#walk-speed-value').text_content())
         finally:
             if not touch:
                 page.keyboard.up('Shift')
-        with control(page,touch,'back'):
+        with control(page,touch_session,'back'):
             page.locator('#walk-reversing').wait_for(timeout=6000)
         button = page.get_by_role('button',name='下车')
         (button.tap if touch else button.click)()
@@ -295,8 +293,9 @@ def ride_test(browser, address, touch, trace):
                                   device_scale_factor=2 if touch else 1,
                                   has_touch=touch, is_mobile=touch, offline=touch)
     page = context.new_page()
+    cdp = context.new_cdp_session(page) if touch or trace else None
+    touch_session = cdp if touch else None
     if trace:
-        cdp = context.new_cdp_session(page)
         cdp.send('Tracing.start', {'categories':'devtools.timeline,blink.user_timing,v8', 'transferMode':'ReturnAsStream'})
     errors = arriving(page, address + '#north-gate-walk-in')
 
@@ -308,7 +307,7 @@ def ride_test(browser, address, touch, trace):
             (button.tap if touch else button.click)()
 
     page.evaluate("Object.assign(mobilityQA,{input:performance.now(), x:currentWalker().position.x,z:currentWalker().position.z})")
-    with control(page,touch,'forward'):
+    with control(page,touch_session,'forward'):
         page.wait_for_function('mobilityQA.firstMove > 0', timeout=6000)
     assert page.evaluate('walkFrame.camera.name') == '步行视角'
     page.evaluate('mobilityQA.switchAt=performance.now()')
@@ -320,7 +319,7 @@ def ride_test(browser, address, touch, trace):
     assert .68 < head_height < .93, head_height
 
     start = position(page)
-    with control(page,touch,'forward'):
+    with control(page,touch_session,'forward'):
         page.wait_for_function(f"{ACTOR}.userData.pose==='walk' && currentWalker().position.z < {start[2]-.36}")
         joint = page.evaluate(f"{ACTOR}.getObjectByName('mixamorigLeftLeg').quaternion.toArray()")
         page.wait_for_function(f"q=>{ACTOR}.getObjectByName('mixamorigLeftLeg').quaternion.toArray().some((n,i)=>Math.abs(n-q[i])>.045)", arg=joint)
@@ -330,7 +329,7 @@ def ride_test(browser, address, touch, trace):
         page.keyboard.down('Shift')
     try:
         start = position(page)
-        with control(page,touch,'back'):
+        with control(page,touch_session,'back'):
             page.wait_for_function(f"{ACTOR}.userData.pose==='run' && currentWalker().position.z > {start[2]+.60}")
     finally:
         if touch:
@@ -354,9 +353,9 @@ def ride_test(browser, address, touch, trace):
         }});
     }}"""), 'Both feet should rest on the fixed footboard'
     page.evaluate("mobilityQA.route='向内穿过北门';performance.mark(mobilityQA.route)")
-    with control(page,touch,'forward'):
+    with control(page,touch_session,'forward'):
         page.wait_for_function('currentWalker().position.z < -28.5', timeout=25000)
-    brake(page,touch)
+    brake(page,touch_session)
     page.evaluate("mobilityQA.route=''")
     assert page.evaluate("!!walkFrame.scene.getObjectByName('门廊后灰色步道')")
     assert page.evaluate("document.getElementById('walk-place').textContent") == '大学路北段'
@@ -369,11 +368,11 @@ def ride_test(browser, address, touch, trace):
     activate('#walk-perspective', 'v')
     page.wait_for_function("walkFrame.camera.name==='跟随视角'")
     for x,z,label in [(10.45,-14,'回到门廊'), (10.35,1.25,'到达北门外')]:
-        steer_toward(page,touch,x,z)
+        steer_toward(page,touch_session,x,z)
         page.evaluate('label=>{mobilityQA.route=label;performance.mark(label)}',label)
-        with control(page,touch,'forward'):
+        with control(page,touch_session,'forward'):
             page.wait_for_function('z=>currentWalker().position.z > z',arg=z,timeout=15000)
-        brake(page,touch)
+        brake(page,touch_session)
         page.evaluate("mobilityQA.route=''")
     bike_position = position(page)
     activate('#walk-bike', 'e')
@@ -422,6 +421,7 @@ def bollard_test(browser, address, wedged=False, touch=False):
     width,height = (390,844) if touch else (1280,720)
     context = browser.new_context(viewport={'width':width,'height':height},has_touch=touch,is_mobile=touch)
     page = context.new_page()
+    touch_session = context.new_cdp_session(page) if touch else None
     source = (SITE/'src/walk-mobility.js').read_text(encoding='utf-8')
     start = """(() => {
       const junction=CampusNorthApproachGround.yunlin;
@@ -440,20 +440,20 @@ def bollard_test(browser, address, wedged=False, touch=False):
     page.evaluate("""()=>{const {x,z}=yunlinFixture;walkFrame.camera.position.set(x,CampusNorthGate.walkHeight(x,z)+1.66/1.86,z);} """)
     page.keyboard.press('e')
     page.wait_for_function(f"{TRAVEL}==='bike'")
-    with control(page,touch,'forward'):
+    with control(page,touch_session,'forward'):
         page.get_by_role('button',name='退回安全处').wait_for(timeout=10000)
     collision = position(page)
     if not wedged:
         assert page.evaluate(f"{BOUNDARY}?.visible")
         post = page.evaluate('yunlinFixture.post')
         assert .35 < math.dist(collision[::2],post) < .75, collision
-        with control(page,touch,'back'):
+        with control(page,touch_session,'back'):
             page.wait_for_function('p=>Math.hypot(currentWalker().position.x-p[0],currentWalker().position.z-p[2])>.27',arg=collision,timeout=6500)
             assert page.locator('#walk-reversing').is_visible()
         assert page.locator('#walk-bike-recover').is_hidden()
         page.wait_for_function(f"!{BOUNDARY}?.visible",timeout=3000)
     elif touch:
-        with control(page,touch,'back'):
+        with control(page,touch_session,'back'):
             page.locator('#walk-bike-notice').filter(has_text='已退回可通行处').wait_for(timeout=7000)
         assert math.dist(collision[::2],position(page)[::2])>.39
     else:

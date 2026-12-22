@@ -2413,6 +2413,9 @@ def check(browser, url, mobile):
     with browser.new_context(viewport=viewport, is_mobile=mobile, has_touch=mobile,
                              reduced_motion="reduce", offline=mobile) as context:
         page = context.new_page()
+        if mobile:
+            # These route checks exercise the original one-step direction controls.
+            page.add_init_script("localStorage.setItem('campus-touch-move', 'buttons')")
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda msg: errors.append(msg.text)
