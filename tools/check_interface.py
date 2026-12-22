@@ -282,27 +282,12 @@ def check_landscape(browser, url, directory):
         page.goto(url, wait_until="domcontentloaded")
         ready(page)
         fullscreen = page.locator("#walk-fullscreen")
-        hint = page.locator("#walk-rotate-hint")
-        page.evaluate("Object.defineProperty(screen.orientation, 'lock', {value: undefined, configurable: true})")
-        fullscreen.tap()
-        hint.wait_for(state="visible")
-        assert fullscreen.get_attribute("aria-pressed") == "false"
-        page.set_viewport_size({"width": 844, "height": 390})
-        hint.wait_for(state="hidden")
-        x, y = center(page, "#walk-joystick")
-        assert x < 160 and 230 < y < 390
-        position = page.evaluate("walkFrame.camera.position.toArray()")
-        touch = page.context.new_cdp_session(page)
-        touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y - 42}]})
-        page.wait_for_function("p => walkFrame.camera.position.distanceTo(new THREE.Vector3(...p)) > .25", arg=position)
-        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-        screenshot(page, directory, "mobile-landscape")
-
         page.evaluate("""() => {
-            // Chrome desktop touch emulation does not provide the mobile orientation/fullscreen platform.
+            // Emulate fullscreen succeeding while the system remains in portrait.
             let entered = null;
+            window.allowFullscreen = true;
             Object.defineProperties(document, {
-                fullscreenEnabled: {value: true},
+                fullscreenEnabled: {get: () => window.allowFullscreen},
                 fullscreenElement: {get: () => entered}
             });
             document.documentElement.requestFullscreen = async () => {
@@ -314,16 +299,64 @@ def check_landscape(browser, url, directory):
                 document.dispatchEvent(new Event('fullscreenchange'));
             };
             Object.defineProperty(screen.orientation, 'lock', {
-                configurable: true, value: async (orientation) => {
-                    if (document.fullscreenElement) window.requestedOrientation = orientation;
+                value: async (orientation) => {
+                    window.requestedOrientation = orientation;
+                    throw new DOMException('System rotation locked', 'NotSupportedError');
                 }
             });
         }""")
         fullscreen.tap()
-        page.wait_for_function("window.requestedOrientation === 'landscape' && document.fullscreenElement")
+        page.wait_for_function("""window.requestedOrientation === 'landscape' && document.fullscreenElement &&
+            innerWidth < innerHeight && walkFrame.camera.aspect > 1 &&
+            document.documentElement.hasAttribute('data-roam-rotated')""")
         assert fullscreen.get_attribute("aria-pressed") == "true"
+        screenshot(page, directory, "mobile-rotated-fallback")
+
+        x, y = center(page, "#walk-joystick")
+        assert x < 150 and y < 160
+        origin = page.evaluate("""() => {
+            const camera = walkFrame.camera;
+            return {position: camera.position.toArray(), forward: camera.getWorldDirection(new THREE.Vector3()).toArray()};
+        }""")
+        touch = page.context.new_cdp_session(page)
+        touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x + 42, "y": y}]})
+        page.wait_for_function("""({position, forward}) => {
+            const p = walkFrame.camera.position;
+            return (p.x - position[0]) * forward[0] + (p.z - position[2]) * forward[2] > .23;
+        }""", arg=origin)
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        heading = page.evaluate("walkFrame.camera.getWorldDirection(new THREE.Vector3()).toArray()")
+        swipe(touch, {"x": 186, "y": 425}, {"x": 186, "y": 490})
+        page.wait_for_function("""before => {
+            const now = walkFrame.camera.getWorldDirection(new THREE.Vector3());
+            return now.dot(new THREE.Vector3(...before)) < .98 && Math.abs(now.y - before[1]) < .01;
+        }""", arg=heading)
+
+        page.locator("#open-controls-touch").tap()
+        box = page.locator("#controls-guide").bounding_box()
+        assert box and box["x"] >= -1 and box["x"] + box["width"] <= 391
+        page.locator("#controls-guide .dialog-close").tap()
+        page.locator("#controls-guide").wait_for(state="hidden")
+        page.locator('[aria-controls="gate-station-options"]').tap()
+        options = page.locator("#gate-station-options").bounding_box()
+        assert options and options["width"] > 85 and options["x"] >= 0 and options["x"] + options["width"] <= 390
+        page.locator('[aria-controls="gate-station-options"]').tap()
+
+        page.set_viewport_size({"width": 844, "height": 390})
+        page.wait_for_function("!document.documentElement.hasAttribute('data-roam-rotated')")
+        assert fullscreen.get_attribute("aria-pressed") == "true"
+        screenshot(page, directory, "mobile-landscape")
         fullscreen.tap()
         page.wait_for_function("!document.fullscreenElement")
+        assert fullscreen.get_attribute("aria-pressed") == "false"
+
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("window.allowFullscreen = false")
+        fullscreen.tap()
+        page.wait_for_function("!document.fullscreenElement && document.documentElement.hasAttribute('data-roam-rotated')")
+        page.locator("#close-tools").tap()
+        fullscreen.tap()
+        page.wait_for_function("!document.documentElement.hasAttribute('data-roam-rotated') && walkFrame.camera.aspect < 1")
         assert not issues, issues
 
 
@@ -346,7 +379,7 @@ if __name__ == "__main__":
                 phone(browser, folder)
                 print("Offline touch modes, diagonal joystick and simultaneous look, cancellation, and scene changes passed", flush=True)
                 check_landscape(browser, url, folder)
-                print("Touch fullscreen, landscape lock call, manual rotation fallback and landscape movement passed", flush=True)
+                print("Landscape fallback, rotated touch input, native layout and exit passed", flush=True)
                 check_retry(browser, url, folder)
                 print("Resource failure and retry at a linked landmark passed", flush=True)
                 browser.close()

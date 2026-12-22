@@ -86,6 +86,8 @@
   let needsRender = true;
   let sceneChange = 0;
   let activeToolOptions;
+  let leaveLandscape = () => {};
+  const rotated = () => document.documentElement.hasAttribute("data-roam-rotated");
   const afterPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const markers = new Map();
   const renderSize = new T.Vector2();
@@ -155,10 +157,14 @@
   function positionToolOptions() {
     if (!activeToolOptions) return;
     const { trigger, popup, station } = activeToolOptions;
-    const view = viewport.getBoundingClientRect();
-    const anchor = trigger.getBoundingClientRect();
-    const above = anchor.top - Math.max(view.top, get("scene-tools").getBoundingClientRect().bottom);
-    const below = (tray.hidden ? view.bottom : Math.min(view.bottom, tray.getBoundingClientRect().top)) - anchor.bottom;
+    const verticalBounds = (element) => {
+      const box = element.getBoundingClientRect();
+      return rotated() ? {top: -box.right, bottom: -box.left} : box;
+    };
+    const view = verticalBounds(viewport);
+    const anchor = verticalBounds(trigger);
+    const above = anchor.top - Math.max(view.top, verticalBounds(get("scene-tools")).bottom);
+    const below = (tray.hidden ? view.bottom : Math.min(view.bottom, verticalBounds(tray).top)) - anchor.bottom;
     const opensAbove = station ? above >= 152 || above >= below : below < 152 && above > below;
     popup.dataset.side = opensAbove ? "above" : "below";
     popup.style.maxHeight = `${Math.max(0, Math.min(station ? 392 : 220, (opensAbove ? above : below) - 16))}px`;
@@ -359,43 +365,65 @@
 
     const fullscreen = get("walk-fullscreen");
     const fullscreenLabel = get("walk-fullscreen-label");
-    const rotateHint = get("walk-rotate-hint");
     const touchScreen = matchMedia("(pointer: coarse)");
     const landscape = matchMedia("(orientation: landscape)");
+    let landscapeRequested = false;
+    let fullscreenPending = false;
     function syncFullscreen() {
       const entered = Boolean(document.fullscreenElement);
-      const label = entered ? "退出全屏" : touchScreen.matches ? "横屏漫游" : "切换全屏";
-      fullscreen.hidden = !document.fullscreenEnabled && !touchScreen.matches;
+      const active = landscapeRequested || entered;
+      const label = landscapeRequested ? "退出横屏" : entered ? "退出全屏" :
+        touchScreen.matches ? "横屏漫游" : "切换全屏";
+      const rotatePage = landscapeRequested && !landscape.matches;
+      if (rotated() !== rotatePage) {
+        closeToolOptions();
+        document.documentElement.toggleAttribute("data-roam-rotated", rotatePage);
+      }
+      fullscreen.hidden = !active && !document.fullscreenEnabled && !touchScreen.matches;
       fullscreen.title = label;
       fullscreen.setAttribute("aria-label", label);
-      fullscreen.setAttribute("aria-pressed", String(entered));
-      fullscreenLabel.textContent = entered ? "退出" : "横屏";
-      if (!entered) rotateHint.hidden = true;
+      fullscreen.setAttribute("aria-pressed", String(active));
+      fullscreenLabel.textContent = active ? "退出" : "横屏";
     }
+    leaveLandscape = () => {
+      if (!landscapeRequested) return;
+      landscapeRequested = false;
+      syncFullscreen();
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    };
     fullscreen.addEventListener("click", async () => {
-      rotateHint.hidden = true;
-      const orientation = screen.orientation;
+      if (landscapeRequested) {
+        leaveLandscape();
+        return;
+      }
+      if (fullscreenPending) return;
+      const mobile = touchScreen.matches;
+      if (mobile && !document.fullscreenElement) {
+        landscapeRequested = true;
+        syncFullscreen();
+      }
+      if (!document.fullscreenEnabled) return;
+      fullscreenPending = true;
       try {
         if (document.fullscreenElement) {
           await document.exitFullscreen();
           return;
         }
-        if (touchScreen.matches && (!document.fullscreenEnabled || typeof orientation?.lock !== "function")) {
-          rotateHint.hidden = landscape.matches;
-          return;
-        }
         await document.documentElement.requestFullscreen();
-        if (touchScreen.matches) await orientation.lock("landscape");
+        if (landscapeRequested) screen.orientation?.lock?.("landscape").catch(() => {});
+        else if (mobile) await document.exitFullscreen();
       } catch {
-        if (touchScreen.matches) rotateHint.hidden = landscape.matches;
-        else fullscreen.title = "当前浏览器无法切换全屏";
+        if (!landscapeRequested) fullscreen.title = "当前浏览器无法切换全屏";
+      } finally {
+        fullscreenPending = false;
       }
     });
-    document.addEventListener("fullscreenchange", syncFullscreen);
-    touchScreen.addEventListener("change", syncFullscreen);
-    landscape.addEventListener("change", () => {
-      if (landscape.matches) rotateHint.hidden = true;
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement) landscapeRequested = false;
+      syncFullscreen();
     });
+    touchScreen.addEventListener("change", syncFullscreen);
+    landscape.addEventListener("change", syncFullscreen);
     syncFullscreen();
 
     document.addEventListener("keydown", (event) => {
@@ -695,7 +723,7 @@
 
   function resize() {
     if (!renderer) return;
-    const bounds = viewport.getBoundingClientRect();
+    const bounds = {width: viewport.clientWidth, height: viewport.clientHeight};
     if (!bounds.width || !bounds.height) return;
     renderer.getSize(renderSize);
     if (bounds.width === renderSize.x && bounds.height === renderSize.y) return;
@@ -824,7 +852,10 @@
   }
 
   function showMode(next, animate = true) {
-    if (next !== "walk") prepareOverview();
+    if (next !== "walk") {
+      leaveLandscape();
+      prepareOverview();
+    }
     mode = next;
     const walking = mode === "walk";
     for (const [key, button] of [["overview", overview], ["top", topView], ["walk", walkView]]) {

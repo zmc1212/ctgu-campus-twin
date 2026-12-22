@@ -185,6 +185,7 @@
     const stopButtons = [...document.querySelectorAll("#landmark-tray [data-walk-stop]")];
     const movementButtons = [...document.querySelectorAll("#viewport [data-walk-move]")];
     const joystick = document.getElementById("walk-joystick");
+    const rotated = () => document.documentElement.hasAttribute("data-roam-rotated");
     const touchMode = document.getElementById("touch-move-mode");
     const touchModeKey = "campus-touch-move";
     const stick = new T.Vector2();
@@ -1081,17 +1082,22 @@
     });
     canvas.addEventListener("pointerdown", (event) => {
       if (!active || drag || event.button !== 0) return;
-      drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
+      drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, rotated: rotated() };
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener("pointermove", (event) => {
       if (!drag || drag.pointer !== event.pointerId) return;
-      if(atGate && (event.clientX!==drag.x || event.clientY!==drag.y))exploreGate();
       const gain = event.pointerType === "touch" ? 0.0066 : 0.0049;
-      yaw += (event.clientX - drag.x) * gain;
-      pitch = T.MathUtils.clamp(pitch - (event.clientY - drag.y) * gain, -1.25, 1.29);
+      const turned = rotated();
+      const dx = turned === drag.rotated ? event.clientX - drag.x : 0;
+      const dy = turned === drag.rotated ? event.clientY - drag.y : 0;
       drag.x = event.clientX;
       drag.y = event.clientY;
+      drag.rotated = turned;
+      if (!dx && !dy) return;
+      if(atGate)exploreGate();
+      yaw += (turned ? dy : dx) * gain;
+      pitch = T.MathUtils.clamp(pitch - (turned ? -dx : dy) * gain, -1.25, 1.29);
       orient();
       dirty = true;
     });
@@ -1115,13 +1121,16 @@
 
     function positionJoystick(event) {
       const box = joystick.getBoundingClientRect();
-      const radius = box.width * .32;
+      const radius = joystick.clientWidth * .32;
       if (!radius) {
         resetJoystick();
         return;
       }
-      const x = (event.clientX - (box.left + box.width / 2)) / radius;
-      const y = (event.clientY - (box.top + box.height / 2)) / radius;
+      const dx = (event.clientX - (box.left + box.width / 2)) / radius;
+      const dy = (event.clientY - (box.top + box.height / 2)) / radius;
+      const turned = rotated();
+      const x = turned ? dy : dx;
+      const y = turned ? -dx : dy;
       const length = Math.hypot(x, y);
       const cap = Math.max(1, length);
       joystick.style.setProperty("--stick-x", `${x / cap * radius}px`);
