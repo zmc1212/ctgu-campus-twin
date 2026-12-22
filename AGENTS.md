@@ -19,6 +19,7 @@
 - `python -B tools/check_interface.py` 核对桌面悬停、固定、键盘焦点、离线触屏、沙盘、导览与加载失败重试。使用 Edge 时加 `--channel msedge`，原有 `tools/check_walk.py` 同样支持此参数。
 - 手机漫游默认使用左下角的虚拟摇杆。拖动可斜向走，推得越远步速越快，另一根手指可同时拖动画面环顾。驾驶时沿用前进、转向、刹车和倒车。可在「操作指南」里启用「使用方向键」，偏好保存在浏览器中。`check_interface.py` 检查方向键切换和双指移动环顾，`check_mobility.py` 检查摇杆骑行和倒车。
 - 手机漫游点工具栏「横屏」，页面立即显示横屏画面。系统仍为竖屏时由网页旋转画面并换算摇杆及拖动方向。系统转为横屏后使用原生布局。点「退出」还原，切到沙盘时也会退出横屏漫游。`check_interface.py` 覆盖全屏后系统仍为竖屏、无法全屏、旋转画面的触屏操作及切换到原生横屏。
+- 首次进入地面漫游在首帧前加载第三人称角色。可用视角按钮或 `V` 切换，浏览器记住所选视角。横屏把出行控件放在右上区，地标、操作指南和导览放在下方，出行区内容超出可用高度时可滚动。`check_interface.py` 用 360 × 800、DPR 3 的触屏模拟核对第三人称首帧和共享电动车上下车控件。
 - `data/campus.js` 保存平面图坐标，X 向东、Y 向南。`src/model.js` 将地形、建筑、水系、道路和运动场转为 3D 几何。`src/app.js` 负责定位、视角、图层、微缩地图和路线导览。Three.js 与 OrbitControls 的 MIT 许可见 `vendor/LICENSE-threejs.txt`。
 - 首页默认从北大门校名石的正面进入地面漫游。六个快捷入口为「北大门」「水电楼」「求索广场」「图书馆前」「求索溪桃花」「文科楼群」。下拉菜单可直达求索石、教学楼侧望、溪畔秋景和原有沿线路段。从图书馆前的求索石穿过广场可上溪桥，也可从东桥头转入两侧低岸步道。北大门可从 `index.html#north-gate` 直达，也可从沙盘地标卡进入。
 - 北门入口先用完整门体和门外街景几何配合轻量贴图绘制首帧，停下操作后补齐原分辨率校门照片、环境阴影和玻璃反射。环境阴影分批计算，转向期间暂停计算。校内漫游在走近校门内侧或定位到校内时请求，沙盘在打开时请求各自的脚本。直达校内的链接直接加载目标场景。步行时按当前位置构建地形和地标，并在空闲阶段预备前方区块。玻璃反射按区域从 `data/reflection-probes.js` 解码，溪湖水面随视角反射。`python -B tools/sample_gate_preview.py` 可由本地原贴图再生成首帧贴图，需要 Pillow。`tools/check_walk.py` 检查冷开北门、连续穿门、云深路区块接缝两侧的铺地和步行高度。
@@ -159,7 +160,7 @@
 
 ## 校园步行与骑行
 
-- 「地面漫游」从第一人称进入。点视角按钮或按 `V` 进入第三人称，绕看时角色留在原地，贴墙时跟随相机会缩短距离。方向键或 `WASD` 移动，`Shift` 或触屏的「奔跑」按钮换步速。从 `index.html#north-gate-walk-in` 可直接到西侧步行入口试骑共享电动车，从 `index.html#square` 可到求索广场找自行车，从 `index.html#huanghe-junction` 可到黄河路口驾驶小轿车。车辆停放点为站内玩法设置。
+- 第三人称绕看时角色留在原地，贴墙时跟随相机会缩短距离。方向键或 `WASD` 移动，`Shift` 或触屏的「奔跑」按钮换步速。从 `index.html#north-gate-walk-in` 可直接到西侧步行入口试骑共享电动车，从 `index.html#square` 可到求索广场找自行车，从 `index.html#huanghe-junction` 可到黄河路口驾驶小轿车。车辆停放点为站内玩法设置。
 - 靠近车辆后按 `E` 或点击上车按钮。驾驶时 `W` 前进，`A` / `D` 转向，`S` 先刹车，停稳后继续按可低速倒车。骑共享电动车或开轿车时，按住 `Shift` 或点触屏「加速」提高速度。普通自行车和共享电动车可停车原地掉头。轿车用四轮车身范围检测碰撞，第一人称位于车内驾驶席。选新地标时会把车停在离开的位置。
 - 点「秘籍」或按 `C`，按高亮提示依次输入 `BANDIT` 或 `COMET` 分别空投共享电动车和小轿车。触屏可逐个点字母。完成后车辆落到附近有足够净空且能通行的位置，屋檐、树冠和拥挤位置会跳过。
 - 写实车辆来自 vinish.dev 的 City Bike、Scooter 和 Sport Sedan，三个资源均为 CC BY 4.0。共享电动车由 Scooter 改造，车型参考美团 X1 公开图，使用通用配色和虚构车队编号。前轮随车把转向，乘员双脚放在固定踏板上。经简化和压缩的模型保存在 `assets/mobility/`，空闲时补载近处车辆，上车和空投也可按需准备。使用 `blender --background --python tools/pack_vehicle_models.py -- <原始 GLB 目录>` 可重建离线资源，追加 `electric-bike` 可单独打包共享电动车。[City Bike 下载](https://vinish.dev/free-3d-models/bicycles) · [Scooter 下载](https://vinish.dev/free-3d-models/motorcycles) · [Sport Sedan 下载](https://vinish.dev/free-3d-models/realistic-cars) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [美团 X1 车型图](https://www.red-dot.org/zh/project/meituan-x1-sharing-e-scooter-58594)

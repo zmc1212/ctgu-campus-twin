@@ -103,7 +103,7 @@ XILING_STOPS = [
 ]
 
 # Observe the camera used for a real frame without adding a test API to the page.
-OBSERVE = """
+OBSERVE_CAMERA = """
 window.waitForWalkMap = async () => {
   const panel=document.getElementById("walk-loading");
   if(panel.dataset.blocking!=="true")return false;
@@ -129,6 +129,7 @@ Object.defineProperty(window, "CampusWalk", {configurable: true, set(api) {
   };
 }});
 """
+OBSERVE = "localStorage.setItem('campus-walk-perspective', 'first');\n" + OBSERVE_CAMERA
 
 CHECK_SURFACES = """
 () => {

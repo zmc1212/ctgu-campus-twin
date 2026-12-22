@@ -163,7 +163,7 @@
       if (person) {
         showPerspective(!third);
         onChange();
-        return;
+        return true;
       }
       perspective.disabled = true;
       perspective.setAttribute("aria-busy","true");
@@ -174,6 +174,7 @@
         person = actor;
         showPerspective(viewport.dataset.walk === "true");
         onChange();
+        return true;
       } catch (error) {
         perspectiveText.textContent = "重试加载人物";
         perspective.setAttribute("aria-label","人物加载失败，点击重试");

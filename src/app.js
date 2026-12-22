@@ -379,6 +379,7 @@
         closeToolOptions();
         document.documentElement.toggleAttribute("data-roam-rotated", rotatePage);
       }
+      document.documentElement.toggleAttribute("data-roam-landscape", rotatePage || (touchScreen.matches && landscape.matches));
       fullscreen.hidden = !active && !document.fullscreenEnabled && !touchScreen.matches;
       fullscreen.title = label;
       fullscreen.setAttribute("aria-label", label);
@@ -1171,6 +1172,7 @@
       loading.ready();
       return;
     }
+    await walk.preparePerspective(() => loading.stage("正在加载漫游角色"));
     await drawPreparedScene(() => true);
     if (renderer.getContext().isContextLost()) throw new Error("WebGL context lost before the first campus frame");
     window.addEventListener("hashchange",()=>{const stop=walkStopFromHash();if(stop) enterWalkAt(stop);});

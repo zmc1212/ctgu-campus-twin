@@ -8,7 +8,7 @@ from threading import Thread
 
 from playwright.sync_api import sync_playwright
 
-from check_walk import OBSERVE, SITE, StaticFiles
+from check_walk import OBSERVE, OBSERVE_CAMERA, SITE, StaticFiles
 
 
 def center(page, selector):
@@ -360,6 +360,67 @@ def check_landscape(browser, url, directory):
         assert not issues, issues
 
 
+def check_mobile_controls(browser, url, directory):
+    with browser.new_page(viewport={"width": 360, "height": 800}, device_scale_factor=3,
+                          is_mobile=True, has_touch=True) as page:
+        issues = capture_errors(page)
+        page.add_init_script(OBSERVE_CAMERA.replace('camera.name === "步行视角"',
+            '["步行视角", "跟随视角"].includes(camera.name)'))
+        page.goto(url, wait_until="domcontentloaded")
+        ready(page)
+        assert page.evaluate("""walkFrame.camera.name === '跟随视角' &&
+            walkFrame.scene.getObjectByName('校园漫游角色')?.visible""")
+        activate(page, "#walk-perspective", mobile=True)
+        page.wait_for_function("walkFrame.camera.name === '步行视角'")
+        activate(page, "#walk-perspective", mobile=True)
+        page.wait_for_function("walkFrame.camera.name === '跟随视角'")
+        page.goto(url + "#north-gate-walk-in", wait_until="domcontentloaded")
+        ready(page)
+        page.locator("#walk-bike").wait_for()
+        assert page.locator("#walk-bike-label").inner_text() == "骑共享电动车"
+        page.evaluate("Object.defineProperty(document, 'fullscreenEnabled', {value: false})")
+        activate(page, "#walk-fullscreen", mobile=True)
+
+        def controls_separated():
+            page.wait_for_function("""() => {
+                const group = '.walk-mobility, .walking-actions, .walk-toolbar, #landmark-trigger, #walk-joystick';
+                const nodes = [...document.querySelectorAll('.walk-mobility button, .walking-actions button, ' +
+                    '.walk-toolbar button, #landmark-trigger, #walk-joystick')]
+                    .filter(node => node.getClientRects().length && !node.closest('.tool-options'));
+                return nodes.length >= 10 && nodes.every(node => {
+                    const {left, right, top, bottom} = node.getBoundingClientRect();
+                    const result = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+                    return node.contains(result) && nodes.every(other => {
+                        if (other.closest(group) === node.closest(group)) return true;
+                        const box = other.getBoundingClientRect();
+                        return Math.min(right, box.right) - Math.max(left, box.left) < 1 ||
+                            Math.min(bottom, box.bottom) - Math.max(top, box.top) < 1;
+                    });
+                });
+            }""")
+
+        controls_separated()
+        screenshot(page, directory, "mobile-360-rotated-board")
+        activate(page, "#open-tour", mobile=True)
+        page.locator("#places-panel").wait_for()
+        activate(page, "#close-places", mobile=True)
+        activate(page, "#walk-bike", mobile=True)
+        page.wait_for_function("document.querySelector('#viewport').dataset.vehicle === 'electric'")
+        controls_separated()
+        x, y = center(page, "#walk-joystick")
+        touch = page.context.new_cdp_session(page)
+        touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x - 42, "y": y}]})
+        page.locator("#walk-reversing").wait_for(timeout=6000)
+        controls_separated()
+        screenshot(page, directory, "mobile-360-rotated-reverse")
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        page.set_viewport_size({"width": 800, "height": 360})
+        page.wait_for_function("!document.documentElement.hasAttribute('data-roam-rotated')")
+        controls_separated()
+        screenshot(page, directory, "mobile-360-native-ride")
+        assert not issues, issues
+
+
 if __name__ == "__main__":
     parser = ArgumentParser()
     parser.add_argument("--screenshots", type=Path)
@@ -380,6 +441,8 @@ if __name__ == "__main__":
                 print("Offline touch modes, diagonal joystick and simultaneous look, cancellation, and scene changes passed", flush=True)
                 check_landscape(browser, url, folder)
                 print("Landscape fallback, rotated touch input, native layout and exit passed", flush=True)
+                check_mobile_controls(browser, url, folder)
+                print("Default third-person and 360px riding controls passed in both landscape layouts", flush=True)
                 check_retry(browser, url, folder)
                 print("Resource failure and retry at a linked landmark passed", flush=True)
                 browser.close()

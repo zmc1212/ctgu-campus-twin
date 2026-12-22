@@ -857,12 +857,23 @@
       sound.recover();
     }
 
-    function togglePerspective() {
-      if (!active || window.CampusLoading.active) return;
-      mobility.togglePerspective(root=>{
+    const perspectiveKey = "campus-walk-perspective";
+    function changePerspective() {
+      return mobility.togglePerspective(root=>{
         const world = currentScene();
         return window.CampusWalkScenery.prepareActor(renderer,world,camera,root,()=>active && world===currentScene());
       },()=>{dirty=true;});
+    }
+
+    async function togglePerspective() {
+      if (!active || window.CampusLoading.active || !await changePerspective()) return;
+      try { localStorage.setItem(perspectiveKey, mobility.third ? "third" : "first"); } catch {}
+    }
+
+    function preparePerspective(stage) {
+      try { if (localStorage.getItem(perspectiveKey) === "first") return; } catch {}
+      stage();
+      return changePerspective();
     }
 
     function prepareVehicle(kind) {
@@ -1418,7 +1429,7 @@
       clearInput();
     }
 
-    return { tick, size, jump, setActive, gateReady, loadCampus, prepareStop, cancelPending,
+    return { tick, size, jump, setActive, gateReady, loadCampus, prepareStop, preparePerspective, cancelPending,
       async createRainFlight(mode,stage) {
         const gate=gateScene();
         await Promise.all([northGate.refineMaterials(),reflections.prepareNingju(gate.scene)]);
