@@ -361,11 +361,13 @@ def check_landscape(browser, url, directory):
 
 
 def check_mobile_controls(browser, url, directory):
-    with browser.new_page(viewport={"width": 360, "height": 800}, device_scale_factor=3,
-                          is_mobile=True, has_touch=True) as page:
+    observe = OBSERVE_CAMERA.replace('camera.name === "步行视角"',
+        '["步行视角", "跟随视角"].includes(camera.name)')
+    with browser.new_context(viewport={"width": 360, "height": 800}, device_scale_factor=3,
+                             is_mobile=True, has_touch=True) as context:
+        page = context.new_page()
         issues = capture_errors(page)
-        page.add_init_script(OBSERVE_CAMERA.replace('camera.name === "步行视角"',
-            '["步行视角", "跟随视角"].includes(camera.name)'))
+        page.add_init_script(observe)
         page.goto(url, wait_until="domcontentloaded")
         ready(page)
         assert page.evaluate("""walkFrame.camera.name === '跟随视角' &&
@@ -379,6 +381,12 @@ def check_mobile_controls(browser, url, directory):
         page.wait_for_function("walkFrame.camera.name === '步行视角'")
         activate(page, "#walk-perspective", mobile=True)
         page.wait_for_function("walkFrame.camera.name === '跟随视角'")
+        assert not issues, issues
+        page.close()
+
+        page = context.new_page()
+        issues = capture_errors(page)
+        page.add_init_script(observe)
         page.goto(url + "index.html#north-gate-walk-in", wait_until="domcontentloaded")
         ready(page)
         page.locator("#walk-bike").wait_for()
