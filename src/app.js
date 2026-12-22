@@ -55,6 +55,10 @@
   const walkView = get("walk-view");
   const walkHud = get("walk-hud");
   const mapHud = get("map-hud");
+  const fullscreen = get("walk-fullscreen");
+  const walkToolbar = fullscreen.parentElement;
+  const mapTools = get("map-tools");
+  const touchScreen = matchMedia("(pointer: coarse)");
   const places = get("places-panel");
   const controlsGuide = get("controls-guide");
   const tray = get("landmark-tray");
@@ -89,8 +93,18 @@
   let needsRender = true;
   let sceneChange = 0;
   let activeToolOptions;
-  let leaveLandscape = () => {};
   const rotated = () => document.documentElement.hasAttribute("data-roam-rotated");
+  function placeFullscreenControl() {
+    const toolbar = mode === "walk" || !touchScreen.matches ? walkToolbar : mapTools;
+    if (fullscreen.parentElement !== toolbar) toolbar.append(fullscreen);
+  }
+
+  function canvasPoint(element, event) {
+    const box = element.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width;
+    const y = (event.clientY - box.top) / box.height;
+    return rotated() ? [y, 1 - x] : [x, y];
+  }
   const afterPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const markers = new Map();
   const renderSize = new T.Vector2();
@@ -133,15 +147,16 @@
   function onTap(button, activate) {
     let touchStart;
     button.addEventListener("touchstart", (event) => {
-      touchStart = event.touches.length === 1 ? event.touches[0] : null;
+      touchStart = event.targetTouches.length === 1 ? event.targetTouches[0] : null;
     }, { passive: true });
     button.addEventListener("touchcancel", () => { touchStart = null; });
     // A tap immediately after panning the scene can lose its synthesized click.
     button.addEventListener("touchend", (event) => {
       const start = touchStart;
-      const end = event.changedTouches[0];
       touchStart = null;
-      if (!start || start.identifier !== end.identifier || Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) > 9) return;
+      if (!start || button.disabled) return;
+      const end = Array.from(event.changedTouches).find(touch => touch.identifier === start.identifier);
+      if (!end || Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) > 9) return;
       event.preventDefault();
       activate(event);
     }, { passive: false });
@@ -366,9 +381,10 @@
       }
     });
 
-    const fullscreen = get("walk-fullscreen");
     const fullscreenLabel = get("walk-fullscreen-label");
-    const touchScreen = matchMedia("(pointer: coarse)");
+    const board = get("walk-bike");
+    const touchVehicle = get("walk-touch-vehicle");
+    const speed = get("walk-speed");
     const landscape = matchMedia("(orientation: landscape)");
     // The page can rotate on entry. Native fullscreen still requires a user gesture.
     let landscapeRequested = touchScreen.matches && !filming && pageOptions.get("orientation") !== "portrait";
@@ -390,12 +406,12 @@
       fullscreen.setAttribute("aria-pressed", String(active));
       fullscreenLabel.textContent = active ? "退出" : "横屏";
     }
-    leaveLandscape = () => {
+    function leaveLandscape() {
       if (!landscapeRequested) return;
       landscapeRequested = false;
       syncFullscreen();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    };
+    }
     fullscreen.addEventListener("click", async () => {
       if (landscapeRequested) {
         leaveLandscape();
@@ -427,9 +443,15 @@
       if (!document.fullscreenElement) landscapeRequested = false;
       syncFullscreen();
     });
-    touchScreen.addEventListener("change", syncFullscreen);
+    function syncTouchControls() {
+      if (touchScreen.matches) touchVehicle.append(board);
+      else speed.before(board);
+      placeFullscreenControl();
+      syncFullscreen();
+    }
+    touchScreen.addEventListener("change", syncTouchControls);
     landscape.addEventListener("change", syncFullscreen);
-    syncFullscreen();
+    syncTouchControls();
 
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || event.defaultPrevented || loading.active || document.querySelector("dialog[open]") ||
@@ -654,9 +676,9 @@
     get("pause-tour").addEventListener("click", pauseRoute);
     map.addEventListener("click", (event) => {
       if (!controls || mode === "walk") return;
-      const rect = map.getBoundingClientRect();
-      const x = left + (event.clientX - rect.left) / rect.width * (right - left);
-      const y = top + (event.clientY - rect.top) / rect.height * (bottom - top);
+      const [u, v] = canvasPoint(map, event);
+      const x = left + u * (right - left);
+      const y = top + v * (bottom - top);
       if (x >= left && x <= right && y >= top && y <= bottom) focusPoint(x, y, Math.max(camera.zoom, 1.25));
     });
     insetMedia.addEventListener("change", refreshMapInset);
@@ -857,11 +879,9 @@
   }
 
   function showMode(next, animate = true) {
-    if (next !== "walk") {
-      leaveLandscape();
-      prepareOverview();
-    }
+    if (next !== "walk") prepareOverview();
     mode = next;
+    placeFullscreenControl();
     const walking = mode === "walk";
     for (const [key, button] of [["overview", overview], ["top", topView], ["walk", walkView]]) {
       button.setAttribute("aria-pressed", String(mode === key || (key === "overview" && mode === "top")));
@@ -1012,8 +1032,8 @@
     });
     renderer.domElement.addEventListener("pointerup", (event) => {
       if (mode === "walk" || !start || Math.hypot(start[0] - event.clientX, start[1] - event.clientY) > 5 || !campusScene.layers.buildings.visible) return;
-      const box = viewport.getBoundingClientRect();
-      pointer.set((event.clientX - box.left) / box.width * 2 - 1, -(event.clientY - box.top) / box.height * 2 + 1);
+      const [x, y] = canvasPoint(viewport, event);
+      pointer.set(x * 2 - 1, 1 - y * 2);
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(campusScene.layers.buildings.children, true);
       const surface = hits.find((hit) => hit.object.isMesh);
@@ -1126,7 +1146,8 @@
     renderer.domElement.setAttribute("aria-label", "三峡大学校园三维模型");
     viewport.prepend(renderer.domElement);
     camera = new T.OrthographicCamera(-700, 700, 500, -500, 1, 4300);
-    controls = new T.OrbitControls(camera, renderer.domElement);
+    controls = new T.OrbitControls(camera, renderer.domElement,
+      event => rotated() ? {x: event.clientY, y: -event.clientX} : null);
     controls.listenToKeyEvents(renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.115;
@@ -1144,7 +1165,7 @@
       minimapDirty = true;
     });
 
-    walk = window.CampusWalk.create(renderer, enterWalkAt, updateWalkHeading, softwareRenderer);
+    walk = window.CampusWalk.create(renderer, enterWalkAt, updateWalkHeading, softwareRenderer, onTap);
     setupToolOptions();
     moveCamera(boundsCenter, overviewOffset, 1, false);
     resize();

@@ -7,7 +7,7 @@
   <title>三峡大学 · 数字孪生校园</title>
   <meta name="description" content="三峡大学宜昌校本部的展示级数字孪生场景，浏览校园地标、道路、水系与路线。">
   <link rel="icon" href="assets/interface/ctgu-mark.png" type="image/png">
-  <link rel="stylesheet" href="styles.css?v=c725fedc">
+  <link rel="stylesheet" href="styles.css?v=fb8d4085">
 </head>
 <body>
   <svg class="icon-definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -284,6 +284,7 @@
               <button id="open-controls-touch" class="top-action" type="button" aria-haspopup="dialog" aria-controls="controls-guide">操作指南</button>
               <button id="open-tour" class="top-action paper-button" type="button" aria-label="校园路线导览" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#ui-guide"/></svg>导览</button>
             </div>
+            <div id="walk-touch-vehicle"></div>
           </div>
           <div class="walk-mobility" role="group" aria-label="漫游视角与出行">
             <div class="walk-mobility-row">
@@ -343,7 +344,7 @@
             </div>
             <figcaption><span><i></i>校园水系</span><span>校园总平面图 · Mapzen 高程</span></figcaption>
           </figure>
-          <div class="map-tools" role="group" aria-label="沙盘视角">
+          <div id="map-tools" class="map-tools" role="group" aria-label="沙盘视角">
             <button id="zoom-in" class="icon-action" type="button" aria-label="放大" title="放大"><svg class="ui-icon" aria-hidden="true"><use href="#ui-plus"/></svg></button>
             <button id="zoom-out" class="icon-action" type="button" aria-label="缩小" title="缩小"><svg class="ui-icon" aria-hidden="true"><use href="#ui-minus"/></svg></button>
             <button id="reset-view" class="icon-action" type="button" aria-label="复位" title="复位"><svg class="ui-icon" aria-hidden="true"><use href="#ui-reset"/></svg></button>
@@ -814,7 +815,7 @@
     <a href="rain-flight.html">返回影片</a>
   </nav>
   <script defer src="vendor/three.min.js?v=d21f0a6e"></script>
-  <script defer src="vendor/OrbitControls.js"></script>
+  <script defer src="vendor/OrbitControls.js?v=b2fb447c"></script>
   <script defer src="src/scene-assets.js?v=c02ba38f"></script>
   <script defer src="data/campus.js?v=42aba3d1"></script>
   <script defer src="data/elevation.js?v=7b125765"></script>
@@ -843,8 +844,8 @@
   <script defer src="src/walk-vehicle-models.js?v=1969562d"></script>
   <script defer src="src/walk-mobility.js?v=2283ae7e"></script>
   <script defer src="src/walk-boundary.js?v=4c060a9d"></script>
-  <script defer src="src/walk.js?v=fff274e3"></script>
-  <script defer src="src/app.js?v=93033e83"></script>
+  <script defer src="src/walk.js?v=0f6eb48f"></script>
+  <script defer src="src/app.js?v=6fe7b5bc"></script>
   <script>
     // This runs before the deferred scripts, including when opened from disk.
     (() => {

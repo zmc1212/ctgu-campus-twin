@@ -278,7 +278,8 @@ def check_retry(browser, url, directory):
 def check_landscape(browser, url, directory):
     with browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True) as page:
         issues = capture_errors(page)
-        page.add_init_script(OBSERVE)
+        page.add_init_script(OBSERVE.replace("return result;",
+            "if (camera.isOrthographicCamera) window.mapCamera = camera; return result;"))
         page.goto(url + "?orientation=portrait", wait_until="domcontentloaded")
         ready(page)
         fullscreen = page.locator("#walk-fullscreen")
@@ -342,9 +343,44 @@ def check_landscape(browser, url, directory):
         assert options and options["width"] > 85 and options["x"] >= 0 and options["x"] + options["width"] <= 390
         page.locator('[aria-controls="gate-station-options"]').tap()
 
+        page.locator("#overview").tap()
+        page.locator("#map-hud").wait_for()
+        ready(page)
+        assert page.evaluate("document.fullscreenElement && document.documentElement.hasAttribute('data-roam-rotated')")
+        assert page.locator("#map-tools #walk-fullscreen").is_visible()
+        field = page.evaluate("""() => {
+            const canvas = document.querySelector('.campus-canvas');
+            for (const x of [180, 140, 225, 265]) {
+                for (const y of [390, 300, 230, 460]) {
+                    if ([-65, -30, 0, 30, 65].every(offset => document.elementFromPoint(x, y + offset) === canvas)) return {x, y};
+                }
+            }
+        }""")
+        assert field
+        direction = page.evaluate("mapCamera.getWorldDirection(new THREE.Vector3()).toArray()")
+        swipe(touch, field, {**field, "y": field["y"] + 56})
+        page.wait_for_function("""before => {
+            const now = mapCamera.getWorldDirection(new THREE.Vector3());
+            return now.dot(new THREE.Vector3(...before)) < .99 && Math.abs(now.y - before[1]) < .001;
+        }""", arg=direction, timeout=7000)
+        zoom = page.evaluate("mapCamera.zoom")
+        fingers = [{**field, "y": field["y"] - 30, "id": 1}, {**field, "y": field["y"] + 30, "id": 2}]
+        touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": fingers})
+        touch.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [
+            {**fingers[0], "y": field["y"] - 65}, {**fingers[1], "y": field["y"] + 65}]})
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        page.wait_for_function("before => Math.abs(mapCamera.zoom - before) > .03", arg=zoom)
+        poi = page.locator('#labels button:not([hidden])[aria-pressed="false"]').first.get_attribute("data-poi")
+        pin = page.locator(f'#labels button[data-poi="{poi}"]')
+        pin.tap()
+        assert pin.get_attribute("aria-pressed") == "true"
         page.set_viewport_size({"width": 844, "height": 390})
         page.wait_for_function("!document.documentElement.hasAttribute('data-roam-rotated')")
         assert fullscreen.get_attribute("aria-pressed") == "true"
+        page.locator("#walk-view").tap()
+        page.locator("#walk-hud").wait_for()
+        ready(page)
+        assert page.evaluate("document.fullscreenElement")
         screenshot(page, directory, "mobile-landscape")
         fullscreen.tap()
         page.wait_for_function("!document.fullscreenElement")
@@ -375,6 +411,17 @@ def check_mobile_controls(browser, url, directory):
         assert page.evaluate("""innerWidth < innerHeight && !document.fullscreenElement &&
             document.documentElement.hasAttribute('data-roam-rotated') && walkFrame.camera.aspect > 1""")
         screenshot(page, directory, "mobile-360-default-landscape")
+        touch = page.context.new_cdp_session(page)
+        x, y = center(page, "#walk-joystick")
+        stick = {"x": x + 17, "y": y, "id": 1}
+        touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [stick]})
+        tap_while_moving(page, touch, stick, "#walk-sprint")
+        page.wait_for_function("""document.querySelector('#walk-joystick.is-held') &&
+            document.querySelector('#viewport').dataset.travel === 'run'""")
+        tap_while_moving(page, touch, stick, "#walk-sprint")
+        page.wait_for_function("""document.querySelector('#walk-joystick.is-held') &&
+            document.querySelector('#viewport').dataset.travel === 'walk'""")
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         activate(page, "#walk-fullscreen", mobile=True)
         page.wait_for_function("!document.documentElement.hasAttribute('data-roam-rotated') && walkFrame.camera.aspect < 1")
         activate(page, "#walk-perspective", mobile=True)
@@ -413,14 +460,33 @@ def check_mobile_controls(browser, url, directory):
 
         controls_separated()
         screenshot(page, directory, "mobile-360-rotated-board")
+        touch = page.context.new_cdp_session(page)
+
         activate(page, "#open-tour", mobile=True)
         page.locator("#places-panel").wait_for()
         activate(page, "#close-places", mobile=True)
-        activate(page, "#walk-bike", mobile=True)
+        activate(page, "#walk-perspective", mobile=True)
+        page.wait_for_function("walkFrame.camera.name === '步行视角'")
+        activate(page, "#close-tools", mobile=True)
+        tools_state(page, False)
+        board = page.locator("#walk-bike")
+        board.tap()
         page.wait_for_function("document.querySelector('#viewport').dataset.vehicle === 'electric'")
+        assert board.inner_text() == "下车"
+        activate(page, "#open-tools", mobile=True)
+        tools_state(page, True)
+        activate(page, "#walk-perspective", mobile=True)
+        page.wait_for_function("walkFrame.camera.name === '跟随视角'")
         controls_separated()
         x, y = center(page, "#walk-joystick")
-        touch = page.context.new_cdp_session(page)
+        stick = {"x": x + 42, "y": y, "id": 1}
+        touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [stick]})
+        tap_while_moving(page, touch, stick, "#walk-sprint")
+        page.wait_for_function("""document.querySelector('#walk-joystick.is-held') &&
+            document.querySelector('#walk-sprint').getAttribute('aria-pressed') === 'true' &&
+            Number(document.getElementById('walk-speed-value').textContent) > 0""")
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        activate(page, "#walk-sprint", mobile=True)
         touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x - 42, "y": y}]})
         page.locator("#walk-reversing").wait_for(timeout=6000)
         controls_separated()
@@ -430,7 +496,25 @@ def check_mobile_controls(browser, url, directory):
         page.wait_for_function("!document.documentElement.hasAttribute('data-roam-rotated')")
         controls_separated()
         screenshot(page, directory, "mobile-360-native-ride")
+        activate(page, "#walk-perspective", mobile=True)
+        page.wait_for_function("walkFrame.camera.name === '步行视角'")
+        activate(page, "#close-tools", mobile=True)
+        activate(page, "#landmark-trigger", mobile=True)
+        tray_state(page, "pinned")
+        board.tap()
+        page.wait_for_function("document.querySelector('#viewport').dataset.vehicle === ''")
+        assert board.is_visible()
+        board.tap()
+        page.wait_for_function("document.querySelector('#viewport').dataset.vehicle === 'electric'")
+        assert board.inner_text() == "下车"
         assert not issues, issues
+
+
+def tap_while_moving(page, touch, stick, selector):
+    x, y = center(page, selector)
+    button = {"x": x, "y": y, "id": 2}
+    touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [stick, button]})
+    touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": [button]})
 
 
 if __name__ == "__main__":
@@ -452,9 +536,9 @@ if __name__ == "__main__":
                 phone(browser, folder)
                 print("Offline touch modes, diagonal joystick and simultaneous look, cancellation, and scene changes passed", flush=True)
                 check_landscape(browser, url, folder)
-                print("Landscape fallback, rotated touch input, native layout and exit passed", flush=True)
+                print("Landscape and fullscreen retained across map and walk, map gestures and exit passed", flush=True)
                 check_mobile_controls(browser, url, folder)
-                print("Default landscape and third-person on entry, portrait exit, and 360px riding controls passed", flush=True)
+                print("Mobile boarding with hidden tools and two-finger running and riding passed", flush=True)
                 check_retry(browser, url, folder)
                 print("Resource failure and retry at a linked landmark passed", flush=True)
                 browser.close()

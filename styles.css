@@ -206,6 +206,7 @@ img { display: block; }
 .disclosure-icon { width: 13px; height: 13px; pointer-events: none; }
 .walking-actions { right: calc(var(--side) + 148px); bottom: calc(var(--controls-offset) + 25px); }
 .walk-action-links { display: flex; align-items: center; gap: 7px; }
+#walk-touch-vehicle { display: contents; }
 #open-controls-touch { display: none; }
 .tool-select { position: relative; }
 .tool-trigger { gap: 6px; }
@@ -540,6 +541,9 @@ img { display: block; }
   .controls-touch { display: grid; }
   .walk-mobility .top-action { min-height: 44px; }
   .walk-mobility kbd { display: none; }
+  #walk-touch-vehicle kbd { display: none; }
+  [data-tools="closed"] .walking-actions { display: flex; }
+  [data-tools="closed"] .walking-actions > :not(#walk-touch-vehicle) { display: none; }
   .walk-bike-feedback { max-width: 122px; }
   .bike-keyboard { display: none; }
   .bike-touch { display: inline; }
@@ -655,6 +659,18 @@ img { display: block; }
 [data-roam-landscape] .topbar .brand span { display: none; }
 [data-roam-landscape] :is(.mode-switcher, .topbar-right) { grid-area: auto; }
 [data-roam-landscape] .walk-toolbar { top: calc(var(--safe-top) + 67px); }
+[data-roam-landscape] .map-tools {
+  top: calc(var(--safe-top) + 67px);
+  flex-direction: row;
+}
+[data-roam-landscape] .map-tools button + button {
+  border-top: 0;
+  border-left: 1px solid #d3e5c62d;
+}
+[data-roam-landscape] .map-layers {
+  top: calc(var(--safe-top) + 122px);
+  bottom: auto;
+}
 [data-roam-landscape] .walk-guidance { display: none; }
 [data-roam-landscape] .walk-controls { bottom: calc(var(--controls-offset) + 12px); }
 [data-roam-landscape] .walk-action-rail {
@@ -697,13 +713,15 @@ img { display: block; }
   --safe-top: env(safe-area-inset-left, 0px);
   --safe-bottom: env(safe-area-inset-right, 0px);
 }
-[data-roam-rotated] .app-shell {
+[data-roam-rotated] :is(.app-shell, .scene-loader) {
   position: fixed;
   inset: 0 auto auto 0;
   width: var(--screen-height);
   height: 100vw;
   transform-origin: top left;
   transform: translateX(100vw) rotate(90deg);
+}
+[data-roam-rotated] .app-shell {
   --tray-height: calc(130px + var(--safe-bottom));
 }
 [data-roam-rotated] .walk-hud .scene-heading { top: calc(var(--safe-top) + 69px); }

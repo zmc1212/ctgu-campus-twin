@@ -18,7 +18,7 @@
 	};
 	class OrbitControls extends THREE.EventDispatcher {
 
-		constructor( object, domElement ) {
+		constructor( object, domElement, projectPointer ) {
 
 			super();
 			this.object = object;
@@ -744,6 +744,18 @@
 			// event handlers - FSM: listen for events and reset state
 			//
 
+			function pointerInView( event ) {
+
+				const point = projectPointer?.( event );
+				if ( ! point ) return event;
+				return {
+					pointerId: event.pointerId, pointerType: event.pointerType, button: event.button,
+					ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey,
+					clientX: point.x, clientY: point.y, pageX: point.x, pageY: point.y
+				};
+
+			}
+
 			function onPointerDown( event ) {
 
 				if ( scope.enabled === false ) return;
@@ -757,6 +769,7 @@
 
 				//
 
+				event = pointerInView( event );
 				addPointer( event );
 				if ( event.pointerType === 'touch' ) {
 
@@ -773,6 +786,7 @@
 			function onPointerMove( event ) {
 
 				if ( scope.enabled === false ) return;
+				event = pointerInView( event );
 				if ( event.pointerType === 'touch' ) {
 
 					onTouchMove( event );

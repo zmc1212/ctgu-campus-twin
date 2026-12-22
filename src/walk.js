@@ -65,7 +65,7 @@
     scene.add(hills);
   }
 
-  function create(renderer, visitStop, onPlaceChange, softwareRenderer) {
+  function create(renderer, visitStop, onPlaceChange, softwareRenderer, onTap) {
     let landscape,libraryLobby,humanities,shuttle,xiling,connection;
     let springStops={},southStops={},northStops={};
     let dirty = true;
@@ -1077,11 +1077,11 @@
       if (!event.repeat) sound.unlock();
       keyDown.add(event.code);
     });
-    document.getElementById("walk-cheats").addEventListener("click",openCheats);
-    document.getElementById("walk-perspective").addEventListener("click",togglePerspective);
-    document.getElementById("walk-bike").addEventListener("click",toggleVehicle);
-    document.getElementById("walk-bike-recover").addEventListener("click",recoverVehicle);
-    document.getElementById("walk-sprint").addEventListener("click",()=>{
+    onTap(document.getElementById("walk-cheats"), openCheats);
+    onTap(document.getElementById("walk-perspective"), togglePerspective);
+    onTap(document.getElementById("walk-bike"), toggleVehicle);
+    onTap(document.getElementById("walk-bike-recover"), recoverVehicle);
+    onTap(document.getElementById("walk-sprint"), () => {
       sound.unlock();
       mobility.setSprint(!mobility.sprinting);
       dirty = true;
