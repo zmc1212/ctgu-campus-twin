@@ -3066,7 +3066,7 @@ if __name__ == "__main__":
                 browser = play.chromium.launch(channel=channel, args=["--enable-unsafe-swiftshader"])
                 check(browser, f"http://127.0.0.1:{server.server_port}/", mobile=False)
                 print("Desktop HTTP walkthrough passed", flush=True)
-                check(browser, (SITE / "index.html").as_uri(), mobile=True)
+                check(browser, (SITE / "index.html").as_uri() + "?orientation=portrait", mobile=True)
                 browser.close()
         finally:
             server.shutdown()

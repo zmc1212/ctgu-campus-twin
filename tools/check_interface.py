@@ -177,7 +177,7 @@ def phone(browser, directory):
                           offline=True, reduced_motion="reduce") as page:
         issues = capture_errors(page)
         page.add_init_script(OBSERVE)
-        page.goto((SITE / "index.html").as_uri(), wait_until="domcontentloaded")
+        page.goto((SITE / "index.html").as_uri() + "?orientation=portrait", wait_until="domcontentloaded")
         ready(page)
         start = frame(page)
         tray_state(page, "closed")
@@ -279,7 +279,7 @@ def check_landscape(browser, url, directory):
     with browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True) as page:
         issues = capture_errors(page)
         page.add_init_script(OBSERVE)
-        page.goto(url, wait_until="domcontentloaded")
+        page.goto(url + "?orientation=portrait", wait_until="domcontentloaded")
         ready(page)
         fullscreen = page.locator("#walk-fullscreen")
         page.evaluate("""() => {
@@ -370,16 +370,20 @@ def check_mobile_controls(browser, url, directory):
         ready(page)
         assert page.evaluate("""walkFrame.camera.name === '跟随视角' &&
             walkFrame.scene.getObjectByName('校园漫游角色')?.visible""")
+        assert page.evaluate("""innerWidth < innerHeight && !document.fullscreenElement &&
+            document.documentElement.hasAttribute('data-roam-rotated') && walkFrame.camera.aspect > 1""")
+        screenshot(page, directory, "mobile-360-default-landscape")
+        activate(page, "#walk-fullscreen", mobile=True)
+        page.wait_for_function("!document.documentElement.hasAttribute('data-roam-rotated') && walkFrame.camera.aspect < 1")
         activate(page, "#walk-perspective", mobile=True)
         page.wait_for_function("walkFrame.camera.name === '步行视角'")
         activate(page, "#walk-perspective", mobile=True)
         page.wait_for_function("walkFrame.camera.name === '跟随视角'")
-        page.goto(url + "#north-gate-walk-in", wait_until="domcontentloaded")
+        page.goto(url + "index.html#north-gate-walk-in", wait_until="domcontentloaded")
         ready(page)
         page.locator("#walk-bike").wait_for()
         assert page.locator("#walk-bike-label").inner_text() == "骑共享电动车"
-        page.evaluate("Object.defineProperty(document, 'fullscreenEnabled', {value: false})")
-        activate(page, "#walk-fullscreen", mobile=True)
+        assert page.evaluate("document.documentElement.hasAttribute('data-roam-rotated') && !document.fullscreenElement")
 
         def controls_separated():
             page.wait_for_function("""() => {
@@ -442,7 +446,7 @@ if __name__ == "__main__":
                 check_landscape(browser, url, folder)
                 print("Landscape fallback, rotated touch input, native layout and exit passed", flush=True)
                 check_mobile_controls(browser, url, folder)
-                print("Default third-person and 360px riding controls passed in both landscape layouts", flush=True)
+                print("Default landscape and third-person on entry, portrait exit, and 360px riding controls passed", flush=True)
                 check_retry(browser, url, folder)
                 print("Resource failure and retry at a linked landmark passed", flush=True)
                 browser.close()

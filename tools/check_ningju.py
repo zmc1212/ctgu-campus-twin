@@ -379,7 +379,7 @@ if __name__ == "__main__":
                         print("Atlas retry, entrance steps and courtyard return passed.", flush=True)
                 else:
                     for device in ("desktop","touch") if args.device=="both" else [args.device]:
-                        url = (SITE/"index.html").as_uri() if device=="touch" else http_url
+                        url = (SITE/"index.html").as_uri()+"?orientation=portrait" if device=="touch" else http_url
                         result = check(browser, url, device=="touch", args.trace_dir,args.route)
                         results.append(result)
                         print(json.dumps(result, ensure_ascii=False), flush=True)

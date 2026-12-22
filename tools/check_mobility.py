@@ -436,7 +436,8 @@ def bollard_test(browser, address, wedged=False, touch=False):
     source = source.replace('const bikesAtStart = [','const bikesAtStart = ['+start,1)
     page.route('**/src/walk-mobility.js*',lambda route:route.fulfill(
         status=200,content_type='application/javascript; charset=utf-8',body=source))
-    errors = arriving(page,address+'#yunlin-crossing')
+    portrait = '?orientation=portrait' if touch else ''
+    errors = arriving(page,address+portrait+'#yunlin-crossing')
     page.evaluate("""()=>{const {x,z}=yunlinFixture;walkFrame.camera.position.set(x,CampusNorthGate.walkHeight(x,z)+1.66/1.86,z);} """)
     page.keyboard.press('e')
     page.wait_for_function(f"{TRAVEL}==='bike'")
@@ -492,7 +493,7 @@ def main():
                     print('Yunlin Road braking, reversing, and escape passed on desktop and touch.',flush=True)
                     browser.close()
                     return
-                for device, entry in [('desktop',address),('touch',(SITE/'index.html').as_uri())]:
+                for device, entry in [('desktop',address),('touch',(SITE/'index.html').as_uri()+'?orientation=portrait')]:
                     if options.device not in (device,'both'):
                         continue
                     if options.vehicles:

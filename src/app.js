@@ -8,6 +8,9 @@
   const get = (id) => document.getElementById(id);
   const shell = document.querySelector(".app-shell");
   const viewport = get("viewport");
+  const pageOptions = new URLSearchParams(location.search);
+  const flightMode = pageOptions.get("flight");
+  const filming = flightMode === "day" || flightMode === "rain";
   const labels = get("labels");
   const locate = new Map(campus.landmarks.map((place) => [place.id, place]));
   const walkEntries = new Map([
@@ -367,7 +370,8 @@
     const fullscreenLabel = get("walk-fullscreen-label");
     const touchScreen = matchMedia("(pointer: coarse)");
     const landscape = matchMedia("(orientation: landscape)");
-    let landscapeRequested = false;
+    // The page can rotate on entry. Native fullscreen still requires a user gesture.
+    let landscapeRequested = touchScreen.matches && !filming && pageOptions.get("orientation") !== "portrait";
     let fullscreenPending = false;
     function syncFullscreen() {
       const entered = Boolean(document.fullscreenElement);
@@ -1148,8 +1152,6 @@
     observer.observe(viewport);
     connectPick();
     const walkStopFromHash = () => location.hash.slice(1);
-    const flightMode = new URLSearchParams(location.search).get("flight");
-    const filming = flightMode === "day" || flightMode === "rain";
     const requestedStop = filming ? "north-avenue" : (walkStopFromHash() || "north-gate");
     if (window.CampusWalk.needsCampus(requestedStop)) {
       loading.stage("正在加载校内漫游", false, stationNames.get(requestedStop));
